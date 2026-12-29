@@ -4,6 +4,20 @@ A minimal coding agent built from scratch in TypeScript, using the OpenAI Chat C
 
 The goal is to make the agent loop easy to follow: send the conversation, handle tool calls, append tool results, and repeat until the model gives a final answer.
 
+```mermaid
+flowchart LR
+    User[User task] --> CLI[CLI]
+    CLI --> Agent[Agent loop]
+    Agent <-->|Chat messages and tool calls| Model[OpenAI API]
+    Agent --> Tools[File tools]
+    Tools --> Workspace[(Workspace)]
+    Workspace --> Tools
+    Tools --> Agent
+    Agent --> Recorder[(Optional JSONL session)]
+    Agent --> CLI
+    CLI --> Result[Final answer]
+```
+
 ## Requirements
 
 - Node.js 24 or newer (tested on Node 26; uses native TypeScript execution)
@@ -30,6 +44,7 @@ node src/cli.ts --workspace . "Add input validation to src/tools.ts"
 ```
 
 - `--workspace <dir>` limits the agent to that directory. It defaults to the current directory.
+- `--session-dir <dir>` optionally writes an append-only JSONL trace for debugging and testing.
 - `--help` prints usage.
 - Tool activity is printed to stderr. The final answer is printed to stdout.
 

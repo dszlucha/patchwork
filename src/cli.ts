@@ -1,17 +1,19 @@
 import { runAgent, type ToolEvent } from "./agent.ts";
 import { createOpenAIClient } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
+import { createJsonlSessionRecorder, type SessionRecorder } from "./session.ts";
 import { marked } from 'marked';
 import { markedTerminal } from 'marked-terminal';
 
 marked.use(markedTerminal());
 
-const USAGE = `Usage: node src/cli.ts [--workspace <dir>] <task>
+const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] <task>
 
 Run a single coding task with a minimal file-editing agent.
 
 Options:
   --workspace <dir>  Workspace the agent may read and edit (default: current directory)
+  --session-dir <dir> Save an append-only JSONL debugging trace
   --help             Show this help
 
 Environment:
@@ -19,8 +21,13 @@ Environment:
   OPENAI_BASE_URL    Optional. Base URL for the OpenAI API (default: http://127.0.0.1:11434).
   OPENAI_API_KEY     Optional. Sent only to OPENAI_BASE_URL.`;
 
-function parseArguments(argv: string[]): { workspaceDir?: string; task: string } {
+function parseArguments(argv: string[]): {
+  workspaceDir?: string;
+  sessionDir?: string;
+  task: string;
+} {
   let workspaceDir: string | undefined;
+  let sessionDir: string | undefined;
   const taskParts: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -42,6 +49,19 @@ function parseArguments(argv: string[]): { workspaceDir?: string; task: string }
         throw new Error("--workspace requires a directory. Run with --help for usage.");
       }
       workspaceDir = value;
+    } else if (argument === "--session-dir") {
+      const value = argv[index + 1];
+      if (value === undefined || value === "") {
+        throw new Error("--session-dir requires a directory. Run with --help for usage.");
+      }
+      sessionDir = value;
+      index += 1;
+    } else if (argument.startsWith("--session-dir=")) {
+      const value = argument.slice("--session-dir=".length);
+      if (value === "") {
+        throw new Error("--session-dir requires a directory. Run with --help for usage.");
+      }
+      sessionDir = value;
     } else {
       taskParts.push(argument);
     }
@@ -52,7 +72,11 @@ function parseArguments(argv: string[]): { workspaceDir?: string; task: string }
     throw new Error("Missing task. Run with --help for usage.");
   }
 
-  return workspaceDir === undefined ? { task } : { workspaceDir, task };
+  return {
+    ...(workspaceDir === undefined ? {} : { workspaceDir }),
+    ...(sessionDir === undefined ? {} : { sessionDir }),
+    task,
+  };
 }
 
 function preview(text: string, maxLength = 160): string {
@@ -77,7 +101,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { workspaceDir, task } = parseArguments(argv);
+  const { workspaceDir, sessionDir, task } = parseArguments(argv);
   const workspace = await resolveWorkspace(workspaceDir ?? process.cwd());
 
   const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
@@ -88,6 +112,21 @@ async function main(): Promise<void> {
   }
 
   const chat = createOpenAIClient({ apiKey, model });
+  let recorder: SessionRecorder | undefined;
+
+  if (sessionDir !== undefined) {
+    const session = await createJsonlSessionRecorder({
+      sessionDir,
+      metadata: {
+        workspace,
+        task,
+        model,
+        maxModelCalls: 20,
+      },
+    });
+    recorder = session.recorder;
+    console.error(`Session: ${session.filePath}`);
+  }
 
   console.error(`Workspace: ${workspace}`);
   console.error(`Model: ${model}`);
@@ -97,6 +136,7 @@ async function main(): Promise<void> {
     workspace,
     task,
     onToolResult: logToolEvent,
+    recorder,
   });
 
   console.log(marked.parse(`\n${answer}`));

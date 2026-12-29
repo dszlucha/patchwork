@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { createJsonlSessionRecorder } from "../src/session.ts";
+
+async function makeDirectory(t: TestContext): Promise<string> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "patchwork-session-"));
+  t.after(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+  return directory;
+}
+
+test("writes session events as append-only JSONL", async (t) => {
+  const sessionDir = await makeDirectory(t);
+  const { recorder, filePath } = await createJsonlSessionRecorder({
+    sessionDir,
+    sessionId: "test-session",
+    metadata: {
+      workspace: "/tmp/workspace",
+      task: "Test task",
+      model: "test-model",
+      maxModelCalls: 20,
+    },
+  });
+
+  await recorder.record({
+    type: "session.end",
+    timestamp: "2026-12-29T17:39:33.204Z",
+    schemaVersion: 1,
+    status: "success",
+    answer: "Done.",
+  });
+
+  assert.equal(path.basename(filePath).includes("test-session"), true);
+  const lines = (await readFile(filePath, "utf8")).trim().split("\n");
+  assert.equal(lines.length, 2);
+
+  const start = JSON.parse(lines[0] ?? "{}");
+  assert.equal(start.type, "session.start");
+  assert.equal(start.schemaVersion, 1);
+  assert.equal(start.sessionId, "test-session");
+  assert.equal(start.task, "Test task");
+
+  const end = JSON.parse(lines[1] ?? "{}");
+  assert.equal(end.type, "session.end");
+  assert.equal(end.status, "success");
+  assert.equal(end.answer, "Done.");
+});

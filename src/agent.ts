@@ -1,5 +1,6 @@
 import type { ChatClient, ChatMessage } from "./openai.ts";
 import { executeTool, TOOL_DEFINITIONS, type ToolResult } from "./tools.ts";
+import type { SessionRecorder } from "./session.ts";
 
 const MAX_MODEL_CALLS = 20;
 
@@ -24,6 +25,7 @@ export type RunAgentOptions = {
   task: string;
   maxModelCalls?: number;
   onToolResult?: (event: ToolEvent) => void;
+  recorder?: SessionRecorder;
 };
 
 export async function runAgent(options: RunAgentOptions): Promise<string> {
@@ -33,6 +35,7 @@ export async function runAgent(options: RunAgentOptions): Promise<string> {
     task,
     maxModelCalls = MAX_MODEL_CALLS,
     onToolResult,
+    recorder,
   } = options;
 
   const messages: ChatMessage[] = [
@@ -40,56 +43,102 @@ export async function runAgent(options: RunAgentOptions): Promise<string> {
     { role: "user", content: task },
   ];
 
-  for (let callNumber = 1; callNumber <= maxModelCalls; callNumber += 1) {
-    const response = await chat(messages, TOOL_DEFINITIONS);
-    const toolCalls = response.message.tool_calls ?? [];
+  try {
+    for (let callNumber = 1; callNumber <= maxModelCalls; callNumber += 1) {
+      await recorder?.record({
+        type: "model.request",
+        timestamp: new Date().toISOString(),
+        schemaVersion: 1,
+        callNumber,
+        messages: structuredClone(messages),
+        tools: structuredClone(TOOL_DEFINITIONS),
+      });
 
-    if (response.finishReason === "length") {
-      throw new Error(
-        "OpenAI response stopped at the length limit; refusing to use a truncated result.",
-      );
-    }
-    if (response.finishReason === "content_filter") {
-      throw new Error("OpenAI response was blocked by the content filter.");
-    }
+      const response = await chat(messages, TOOL_DEFINITIONS);
+      await recorder?.record({
+        type: "model.response",
+        timestamp: new Date().toISOString(),
+        schemaVersion: 1,
+        callNumber,
+        finishReason: response.finishReason,
+        message: structuredClone(response.message),
+      });
+      const toolCalls = response.message.tool_calls ?? [];
 
-    if (toolCalls.length > 0) {
-      messages.push(response.message);
-
-      for (const call of toolCalls) {
-        const result = await executeTool(
-          call.function.name,
-          call.function.arguments,
-          workspace,
+      if (response.finishReason === "length") {
+        throw new Error(
+          "OpenAI response stopped at the length limit; refusing to use a truncated result.",
         );
-        onToolResult?.({
-          name: call.function.name,
-          arguments: call.function.arguments,
-          result,
-        });
-        messages.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: result.output,
-        });
+      }
+      if (response.finishReason === "content_filter") {
+        throw new Error("OpenAI response was blocked by the content filter.");
       }
 
-      continue;
+      if (toolCalls.length > 0) {
+        messages.push(response.message);
+
+        for (const call of toolCalls) {
+          const result = await executeTool(
+            call.function.name,
+            call.function.arguments,
+            workspace,
+          );
+          onToolResult?.({
+            name: call.function.name,
+            arguments: call.function.arguments,
+            result,
+          });
+          await recorder?.record({
+            type: "tool.result",
+            timestamp: new Date().toISOString(),
+            schemaVersion: 1,
+            callNumber,
+            callId: call.id,
+            name: call.function.name,
+            arguments: call.function.arguments,
+            result,
+          });
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: result.output,
+          });
+        }
+
+        continue;
+      }
+
+      if (response.finishReason !== "stop") {
+        throw new Error(
+          `Unexpected finish reason "${response.finishReason}" with no tool calls.`,
+        );
+      }
+
+      const content = response.message.content;
+      if (content === null || content.trim() === "") {
+        throw new Error("Model stopped without a final answer.");
+      }
+
+      await recorder?.record({
+        type: "session.end",
+        timestamp: new Date().toISOString(),
+        schemaVersion: 1,
+        status: "success",
+        answer: content,
+      });
+      return content;
     }
 
-    if (response.finishReason !== "stop") {
-      throw new Error(
-        `Unexpected finish reason "${response.finishReason}" with no tool calls.`,
-      );
-    }
-
-    const content = response.message.content;
-    if (content === null || content.trim() === "") {
-      throw new Error("Model stopped without a final answer.");
-    }
-
-    return content;
+    throw new Error(`Agent did not finish within ${maxModelCalls} model calls.`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await recorder?.record({
+      type: "session.end",
+      timestamp: new Date().toISOString(),
+      schemaVersion: 1,
+      status: "error",
+      error: message,
+    });
+    throw error;
   }
-
-  throw new Error(`Agent did not finish within ${maxModelCalls} model calls.`);
 }

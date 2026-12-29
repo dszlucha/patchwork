@@ -11,6 +11,7 @@ import type {
   ToolCall,
 } from "../src/openai.ts";
 import { resolveWorkspace } from "../src/tools.ts";
+import type { SessionEvent, SessionRecorder } from "../src/session.ts";
 
 async function makeWorkspace(t: TestContext): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "patchwork-agent-"));
@@ -51,6 +52,7 @@ test("runs tool calls and feeds their results back to the model", async (t) => {
     old_text: "before",
     new_text: "after",
   });
+
   const script = [
     toolResponse(expectedCall),
     finalResponse("Updated hello.txt."),
@@ -113,6 +115,46 @@ test("runs tool calls and feeds their results back to the model", async (t) => {
   assert.equal(events.length, 1);
   assert.equal(events[0]?.name, "replace_in_file");
   assert.equal(events[0]?.result.isError, false);
+});
+
+test("records model and tool events for a successful run", async (t) => {
+  const workspace = await makeWorkspace(t);
+  const events: SessionEvent[] = [];
+  const recorder: SessionRecorder = {
+    async record(event) {
+      events.push(event);
+    },
+  };
+  const script = [
+    toolResponse(toolCall("call_1", "list_files", {})),
+    finalResponse("Finished."),
+  ];
+  const chat: ChatClient = async () => {
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  const answer = await runAgent({
+    chat,
+    workspace,
+    task: "Inspect files.",
+    recorder,
+  });
+
+  assert.equal(answer, "Finished.");
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["model.request", "model.response", "tool.result", "model.request", "model.response", "session.end"],
+  );
+  const toolEvent = events[2];
+  assert.ok(toolEvent?.type === "tool.result");
+  assert.equal(toolEvent.callId, "call_1");
+  assert.equal(toolEvent.name, "list_files");
+  const endEvent = events.at(-1);
+  assert.ok(endEvent?.type === "session.end");
+  assert.equal(endEvent.status, "success");
+  assert.equal(endEvent.answer, "Finished.");
 });
 
 test("executes multiple tool calls in order and records each result", async (t) => {
