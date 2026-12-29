@@ -1,0 +1,283 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { runAgent, type ToolEvent } from "../src/agent.ts";
+import type {
+  ChatClient,
+  ChatMessage,
+  ModelResponse,
+  ToolCall,
+} from "../src/openai.ts";
+import { resolveWorkspace } from "../src/tools.ts";
+
+async function makeWorkspace(t: TestContext): Promise<string> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "patchwork-agent-"));
+  t.after(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+  return resolveWorkspace(directory);
+}
+
+function toolCall(id: string, name: string, args: unknown): ToolCall {
+  return {
+    id,
+    type: "function",
+    function: { name, arguments: JSON.stringify(args) },
+  };
+}
+
+function toolResponse(...calls: ToolCall[]): ModelResponse {
+  return {
+    message: { role: "assistant", content: null, tool_calls: calls },
+    finishReason: "tool_calls",
+  };
+}
+
+function finalResponse(text: string): ModelResponse {
+  return {
+    message: { role: "assistant", content: text },
+    finishReason: "stop",
+  };
+}
+
+test("runs tool calls and feeds their results back to the model", async (t) => {
+  const workspace = await makeWorkspace(t);
+  await writeFile(path.join(workspace, "hello.txt"), "before\n", "utf8");
+
+  const expectedCall = toolCall("call_1", "replace_in_file", {
+    path: "hello.txt",
+    old_text: "before",
+    new_text: "after",
+  });
+  const script = [
+    toolResponse(expectedCall),
+    finalResponse("Updated hello.txt."),
+  ];
+  const requests: ChatMessage[][] = [];
+  const events: ToolEvent[] = [];
+
+  const chat: ChatClient = async (messages, tools) => {
+    requests.push(structuredClone(messages));
+    assert.deepEqual(
+      tools.map((tool) => tool.function.name),
+      ["list_files", "read_file", "write_file", "replace_in_file"],
+    );
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  const answer = await runAgent({
+    chat,
+    workspace,
+    task: "Change before to after.",
+    onToolResult: (event) => events.push(event),
+  });
+
+  assert.equal(answer, "Updated hello.txt.");
+  assert.equal(await readFile(path.join(workspace, "hello.txt"), "utf8"), "after\n");
+  assert.equal(requests.length, 2);
+
+  const first = requests[0];
+  assert.ok(first);
+  assert.deepEqual(
+    first.map((message) => message.role),
+    ["system", "user"],
+  );
+  assert.match(first[0]?.content ?? "", /careful coding agent/);
+  assert.equal(first[1]?.content, "Change before to after.");
+
+  const second = requests[1];
+  assert.ok(second);
+  assert.deepEqual(
+    second.map((message) => message.role),
+    ["system", "user", "assistant", "tool"],
+  );
+
+  const assistant = second[2];
+  if (assistant?.role !== "assistant") {
+    throw new Error("expected an assistant message");
+  }
+  assert.equal(assistant.content, null);
+  assert.deepEqual(assistant.tool_calls, [expectedCall]);
+
+  const toolMessage = second[3];
+  if (toolMessage?.role !== "tool") {
+    throw new Error("expected a tool message");
+  }
+  assert.equal(toolMessage.tool_call_id, "call_1");
+  assert.match(toolMessage.content, /Replaced 1 occurrence in hello\.txt/);
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.name, "replace_in_file");
+  assert.equal(events[0]?.result.isError, false);
+});
+
+test("executes multiple tool calls in order and records each result", async (t) => {
+  const workspace = await makeWorkspace(t);
+  await writeFile(path.join(workspace, "a.txt"), "A", "utf8");
+
+  const script = [
+    toolResponse(
+      toolCall("call_1", "read_file", { path: "a.txt" }),
+      toolCall("call_2", "write_file", { path: "b.txt", content: "B" }),
+    ),
+    finalResponse("Done."),
+  ];
+  const requests: ChatMessage[][] = [];
+
+  const chat: ChatClient = async (messages) => {
+    requests.push(structuredClone(messages));
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  const answer = await runAgent({ chat, workspace, task: "Copy A to B." });
+
+  assert.equal(answer, "Done.");
+  assert.equal(await readFile(path.join(workspace, "b.txt"), "utf8"), "B");
+
+  const second = requests[1];
+  assert.ok(second);
+  assert.deepEqual(
+    second.slice(2).map((message) => message.role),
+    ["assistant", "tool", "tool"],
+  );
+
+  const firstTool = second[3];
+  const secondTool = second[4];
+  if (firstTool?.role !== "tool" || secondTool?.role !== "tool") {
+    throw new Error("expected two tool messages");
+  }
+
+  assert.equal(firstTool.tool_call_id, "call_1");
+  assert.equal(secondTool.tool_call_id, "call_2");
+  assert.equal(firstTool.content, "A");
+  assert.match(secondTool.content, /Created b\.txt/);
+});
+
+test("returns tool and argument errors to the model so it can recover", async (t) => {
+  const workspace = await makeWorkspace(t);
+
+  const badJsonCall: ToolCall = {
+    id: "call_3",
+    type: "function",
+    function: { name: "write_file", arguments: "{not json" },
+  };
+  const script = [
+    toolResponse(
+      toolCall("call_1", "read_file", { path: "missing.txt" }),
+      toolCall("call_2", "no_such_tool", {}),
+      badJsonCall,
+    ),
+    finalResponse("Recovered."),
+  ];
+  const requests: ChatMessage[][] = [];
+  const events: ToolEvent[] = [];
+
+  const chat: ChatClient = async (messages) => {
+    requests.push(structuredClone(messages));
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  const answer = await runAgent({
+    chat,
+    workspace,
+    task: "Try things.",
+    onToolResult: (event) => events.push(event),
+  });
+
+  assert.equal(answer, "Recovered.");
+
+  const second = requests[1];
+  assert.ok(second);
+  assert.deepEqual(
+    second.slice(2).map((message) => message.role),
+    ["assistant", "tool", "tool", "tool"],
+  );
+
+  const toolMessages = second.slice(3);
+  for (const message of toolMessages) {
+    if (message.role !== "tool") {
+      throw new Error("expected a tool message");
+    }
+    assert.match(message.content, /^Error: /);
+  }
+
+  assert.match(toolMessages[0]?.content ?? "", /path not found/i);
+  assert.match(toolMessages[1]?.content ?? "", /Unknown tool/);
+  assert.match(toolMessages[2]?.content ?? "", /valid JSON/);
+  assert.deepEqual(
+    events.map((event) => event.result.isError),
+    [true, true, true],
+  );
+});
+
+test("stops after the model-call limit", async (t) => {
+  const workspace = await makeWorkspace(t);
+  let calls = 0;
+
+  const chat: ChatClient = async () => {
+    calls += 1;
+    return toolResponse(toolCall(`call_${calls}`, "list_files", {}));
+  };
+
+  await assert.rejects(
+    runAgent({ chat, workspace, task: "Loop forever.", maxModelCalls: 2 }),
+    /within 2 model calls/,
+  );
+  assert.equal(calls, 2);
+});
+
+test("rejects truncated, blocked, unexpected, and empty final responses without executing tool calls", async (t) => {
+  const workspace = await makeWorkspace(t);
+  const blockedCall = toolCall("call_1", "write_file", {
+    path: "should-not-exist.txt",
+    content: "x",
+  });
+
+  const cases: Array<[ModelResponse, RegExp]> = [
+    [
+      {
+        message: { role: "assistant", content: null, tool_calls: [blockedCall] },
+        finishReason: "length",
+      },
+      /length limit/,
+    ],
+    [
+      {
+        message: { role: "assistant", content: "blocked" },
+        finishReason: "content_filter",
+      },
+      /content filter/,
+    ],
+    [
+      {
+        message: { role: "assistant", content: null },
+        finishReason: "tool_calls",
+      },
+      /Unexpected finish reason "tool_calls"/,
+    ],
+    [
+      {
+        message: { role: "assistant", content: "   " },
+        finishReason: "stop",
+      },
+      /without a final answer/,
+    ],
+  ];
+
+  for (const [response, pattern] of cases) {
+    const chat: ChatClient = async () => response;
+    await assert.rejects(runAgent({ chat, workspace, task: "Test." }), pattern);
+  }
+
+  await assert.rejects(readFile(path.join(workspace, "should-not-exist.txt"), "utf8"), {
+    code: "ENOENT",
+  });
+});

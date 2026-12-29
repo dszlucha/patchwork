@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createOpenAIClient,
+  type ChatMessage,
+  type FetchLike,
+  type ToolDefinition,
+} from "../src/openai.ts";
+
+const API_KEY = "sk-test-secret-do-not-log";
+
+const messages: ChatMessage[] = [
+  { role: "system", content: "You are a test." },
+  { role: "user", content: "Read a file." },
+];
+
+const tools: ToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "read_file",
+      description: "Read a file.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+type CapturedRequest = {
+  url: string;
+  init: RequestInit | undefined;
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function fakeFetch(
+  handler: (request: CapturedRequest) => Response | Promise<Response>,
+): { fetchImpl: FetchLike; requests: CapturedRequest[] } {
+  const requests: CapturedRequest[] = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const request: CapturedRequest = { url, init };
+    requests.push(request);
+    return handler(request);
+  };
+
+  return { fetchImpl, requests };
+}
+
+test("sends a Chat Completions request and parses tool calls", async () => {
+  const toolCall = {
+    id: "call_1",
+    type: "function",
+    function: { name: "read_file", arguments: '{"path":"a.txt"}' },
+  };
+  const { fetchImpl, requests } = fakeFetch(() =>
+    jsonResponse({
+      choices: [
+        {
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [toolCall],
+          },
+          finish_reason: "tool_calls",
+        },
+      ],
+    }),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+  const response = await chat(messages, tools);
+
+  assert.deepEqual(response, {
+    message: {
+      role: "assistant",
+      content: null,
+      tool_calls: [toolCall],
+    },
+    finishReason: "tool_calls",
+  });
+
+  const request = requests[0];
+  assert.ok(request);
+  assert.equal(request.url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(request.init?.method, "POST");
+
+  const headers = new Headers(request.init?.headers);
+  assert.equal(headers.get("authorization"), `Bearer ${API_KEY}`);
+  assert.equal(headers.get("content-type"), "application/json");
+
+  assert.deepEqual(JSON.parse(String(request.init?.body)), {
+    model: "test-model",
+    messages,
+    tools,
+  });
+});
+
+test("parses a final text response without tool_calls", async () => {
+  const { fetchImpl } = fakeFetch(() =>
+    jsonResponse({
+      choices: [
+        {
+          message: { role: "assistant", content: "All done." },
+          finish_reason: "stop",
+        },
+      ],
+    }),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+  const response = await chat(messages, tools);
+
+  assert.deepEqual(response, {
+    message: { role: "assistant", content: "All done." },
+    finishReason: "stop",
+  });
+});
+
+test("surfaces API error messages without exposing the key", async () => {
+  const { fetchImpl } = fakeFetch(() =>
+    jsonResponse(
+      {
+        error: {
+          message: "Incorrect API key provided.",
+          type: "invalid_request_error",
+        },
+      },
+      401,
+    ),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+
+  await assert.rejects(chat(messages, tools), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, "OpenAI API request failed (401): Incorrect API key provided.");
+    assert.equal(error.message.includes(API_KEY), false);
+    return true;
+  });
+});
+
+test("includes plain-text error bodies for failed requests", async () => {
+  const { fetchImpl } = fakeFetch(
+    () =>
+      new Response("upstream unavailable\n", {
+        status: 503,
+        statusText: "Service Unavailable",
+      }),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+
+  await assert.rejects(
+    chat(messages, tools),
+    /OpenAI API request failed \(503\): upstream unavailable/,
+  );
+});
+
+test("rejects malformed success responses", async () => {
+  const cases: Array<[string, () => Response, RegExp]> = [
+    ["invalid JSON", () => new Response("not json", { status: 200 }), /invalid JSON/],
+    ["empty body", () => new Response("", { status: 200 }), /empty response body/],
+    ["missing choices", () => jsonResponse({}), /no choices/],
+    ["empty choices", () => jsonResponse({ choices: [] }), /no choices/],
+    [
+      "missing message",
+      () => jsonResponse({ choices: [{ finish_reason: "stop" }] }),
+      /invalid choice/,
+    ],
+    [
+      "missing finish reason",
+      () =>
+        jsonResponse({
+          choices: [{ message: { role: "assistant", content: "hi" } }],
+        }),
+      /invalid choice/,
+    ],
+    [
+      "wrong role",
+      () =>
+        jsonResponse({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "user", content: "hi" },
+            },
+          ],
+        }),
+      /invalid assistant message/,
+    ],
+    [
+      "non-string content",
+      () =>
+        jsonResponse({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: 123 },
+            },
+          ],
+        }),
+      /invalid assistant message/,
+    ],
+    [
+      "non-array tool_calls",
+      () =>
+        jsonResponse({
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: { role: "assistant", content: null, tool_calls: {} },
+            },
+          ],
+        }),
+      /invalid tool_calls/,
+    ],
+    [
+      "incomplete tool call",
+      () =>
+        jsonResponse({
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "read_file" },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      /invalid tool call at index 0/,
+    ],
+  ];
+
+  for (const [label, makeResponse, pattern] of cases) {
+    const { fetchImpl } = fakeFetch(makeResponse);
+    const chat = createOpenAIClient({
+      apiKey: API_KEY,
+      model: "test-model",
+      fetchImpl,
+    });
+    await assert.rejects(chat(messages, tools), pattern, label);
+  }
+});

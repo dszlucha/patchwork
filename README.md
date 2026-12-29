@@ -1,0 +1,75 @@
+# Patchwork
+
+A minimal coding agent built from scratch in TypeScript, using the OpenAI Chat Completions API over the built-in `fetch`.
+
+The goal is to make the agent loop easy to follow: send the conversation, handle tool calls, append tool results, and repeat until the model gives a final answer.
+
+## Requirements
+
+- Node.js 24 or newer (tested on Node 26; uses native TypeScript execution)
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`, set to a Chat Completions model that supports tool calling
+
+## Setup
+
+```bash
+npm install
+```
+
+`npm install` only installs dev dependencies (`typescript` and `@types/node`). There are no runtime dependencies.
+
+## Usage
+
+```bash
+export OPENAI_API_KEY="..."
+export OPENAI_MODEL="..."
+
+node src/cli.ts --workspace . "Add input validation to src/tools.ts"
+```
+
+- `--workspace <dir>` limits the agent to that directory. It defaults to the current directory.
+- `--help` prints usage.
+- Tool activity is printed to stderr. The final answer is printed to stdout.
+
+## Tools
+
+The model can only use these four file tools. Paths are relative to the workspace.
+
+| Tool | Behavior |
+| --- | --- |
+| `list_files` | Recursively lists files, skipping `.git`, `node_modules`, and symlinks. Truncated at 500 files. |
+| `read_file` | Reads a UTF-8 text file. Rejects files over 256 KB and binary files. |
+| `write_file` | Creates or overwrites a file. The parent directory must already exist. |
+| `replace_in_file` | Replaces exact text that occurs exactly once in a file. |
+
+There is no shell tool, so the agent cannot run commands or tests. Run verification yourself after the agent finishes.
+
+## How the loop works
+
+1. `src/cli.ts` validates the environment, resolves the workspace, and starts the agent.
+2. `src/agent.ts` sends the system prompt, user task, and tool definitions to the model.
+3. If the assistant message contains `tool_calls`, each call is executed in order through `src/tools.ts`.
+4. The assistant message and one `tool` message per call are appended to the conversation, and the request is sent again.
+5. When the model returns no tool calls with `finish_reason: "stop"`, its text is returned as the final answer.
+
+Errors in tool arguments or file operations are returned to the model as tool results so it can recover. HTTP/API errors, malformed responses, truncated responses (`length`), content-filtered responses, empty final answers, and exceeding 20 model calls end the run with an error.
+
+## Safety and limits
+
+- Paths are confined to the resolved workspace. Absolute paths, `..` escapes, and symlinks pointing outside the workspace are rejected.
+- Symlinks inside the workspace are not followed when listing files.
+- File contents are sent to OpenAI only when the model requests them with `read_file`.
+- `OPENAI_API_KEY` is read from the environment and is never logged by the application.
+- Only one task is handled per invocation. There is no streaming, retry logic, or saved conversation history.
+
+The client calls `https://api.openai.com/v1/chat/completions` directly. The base URL is not configurable yet.
+
+## Development
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm test            # node --test, using a fake model and fake fetch
+npm run check       # typecheck and tests
+```
+
+Tests never call the OpenAI API or access the network.
