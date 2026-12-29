@@ -16,5 +16,9 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "marked": "^18.4.5",
+    "marked-terminal": "^8.0.4"
   }
 }

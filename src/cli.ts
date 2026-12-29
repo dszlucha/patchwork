@@ -1,6 +1,10 @@
 import { runAgent, type ToolEvent } from "./agent.ts";
 import { createOpenAIClient } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
+import { marked } from 'marked';
+import { markedTerminal } from 'marked-terminal';
+
+marked.use(markedTerminal());
 
 const USAGE = `Usage: node src/cli.ts [--workspace <dir>] <task>
 
@@ -95,7 +99,7 @@ async function main(): Promise<void> {
     onToolResult: logToolEvent,
   });
 
-  console.log(`\n${answer}`);
+  console.log(marked.parse(`\n${answer}`));
 }
 
 main().catch((error: unknown) => {
