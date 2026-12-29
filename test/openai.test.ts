@@ -100,7 +100,7 @@ test("sends a Chat Completions request and parses tool calls", async () => {
 
   const request = requests[0];
   assert.ok(request);
-  assert.equal(request.url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(request.url, "http://127.0.0.1:11434/v1/chat/completions");
   assert.equal(request.init?.method, "POST");
 
   const headers = new Headers(request.init?.headers);
