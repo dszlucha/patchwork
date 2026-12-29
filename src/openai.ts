@@ -43,7 +43,8 @@ export type FetchLike = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-const CHAT_COMPLETIONS_URL = "http://127.0.0.1:11434/v1/chat/completions";
+const baseUrl = process.env.OPENAI_BASE_URL?.trim() ?? "http://127.0.0.1:11434";
+const CHAT_COMPLETIONS_URL = `${baseUrl}/v1/chat/completions`;
 
 export function createOpenAIClient(options: {
   apiKey: string;
@@ -59,7 +60,7 @@ export function createOpenAIClient(options: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ model, messages, tools }),
+      body: JSON.stringify({ model, messages, tools, stream: false }),
     });
 
     const body = await response.text();
@@ -71,11 +72,12 @@ export function createOpenAIClient(options: {
       throw new Error(`OpenAI API request failed (${response.status})${suffix}`);
     }
 
-    return parseChatCompletion(parseSuccessBody(body));
+    const contentType = response.headers.get("content-type");
+    return parseChatCompletion(parseSuccessBody(body, contentType));
   };
 }
 
-function parseSuccessBody(body: string): unknown {
+function parseSuccessBody(body: string, contentType: string | null): unknown {
   if (body.trim() === "") {
     throw new Error("OpenAI API returned an empty response body.");
   }
@@ -83,8 +85,138 @@ function parseSuccessBody(body: string): unknown {
   try {
     return JSON.parse(body) as unknown;
   } catch {
+    if (
+      contentType?.toLowerCase().includes("text/event-stream") ||
+      body.split(/\r?\n/).some((line) => line.trimStart().startsWith("data:"))
+    ) {
+      return parseStreamingSuccessBody(body);
+    }
     throw new Error("OpenAI API returned invalid JSON.");
   }
+}
+
+function parseStreamingSuccessBody(body: string): unknown {
+  let content = "";
+  let hasContent = false;
+  let finishReason: string | undefined;
+  const toolCalls = new Map<number, ToolCall>();
+
+  for (const line of body.split(/\r?\n/)) {
+    const trimmedLine = line.trimStart();
+    if (!trimmedLine.startsWith("data:")) {
+      continue;
+    }
+
+    const payload = trimmedLine.slice("data:".length).trim();
+    if (payload === "" || payload === "[DONE]") {
+      continue;
+    }
+
+    let chunk: unknown;
+    try {
+      chunk = JSON.parse(payload) as unknown;
+    } catch {
+      throw new Error("OpenAI API returned invalid streaming JSON.");
+    }
+
+    if (!isRecord(chunk) || !Array.isArray(chunk.choices)) {
+      throw new Error("OpenAI API streaming response has invalid data.");
+    }
+
+    const choice = chunk.choices[0];
+    if (!isRecord(choice)) {
+      continue;
+    }
+
+    if (typeof choice.finish_reason === "string" && choice.finish_reason !== "") {
+      finishReason = choice.finish_reason;
+    }
+
+    if (!isRecord(choice.delta)) {
+      continue;
+    }
+
+    const delta = choice.delta;
+    if (typeof delta.content === "string") {
+      content += delta.content;
+      hasContent = true;
+    }
+
+    if (delta.tool_calls === undefined) {
+      continue;
+    }
+    if (!Array.isArray(delta.tool_calls)) {
+      throw new Error("OpenAI API streaming response has invalid tool_calls.");
+    }
+
+    for (const rawCall of delta.tool_calls) {
+      if (
+        !isRecord(rawCall) ||
+        typeof rawCall.index !== "number" ||
+        !Number.isInteger(rawCall.index) ||
+        rawCall.index < 0
+      ) {
+        throw new Error("OpenAI API streaming response has an invalid tool call.");
+      }
+
+      const existing = toolCalls.get(rawCall.index) ?? {
+        id: "",
+        type: "function" as const,
+        function: { name: "", arguments: "" },
+      };
+
+      if (rawCall.id !== undefined) {
+        if (typeof rawCall.id !== "string" || rawCall.id === "") {
+          throw new Error("OpenAI API streaming response has an invalid tool call.");
+        }
+        existing.id = rawCall.id;
+      }
+      if (rawCall.type !== undefined && rawCall.type !== "function") {
+        throw new Error("OpenAI API streaming response has an invalid tool call.");
+      }
+
+      if (rawCall.function !== undefined) {
+        if (!isRecord(rawCall.function)) {
+          throw new Error("OpenAI API streaming response has an invalid tool call.");
+        }
+        if (rawCall.function.name !== undefined) {
+          if (typeof rawCall.function.name !== "string") {
+            throw new Error("OpenAI API streaming response has an invalid tool call.");
+          }
+          existing.function.name += rawCall.function.name;
+        }
+        if (rawCall.function.arguments !== undefined) {
+          if (typeof rawCall.function.arguments !== "string") {
+            throw new Error("OpenAI API streaming response has an invalid tool call.");
+          }
+          existing.function.arguments += rawCall.function.arguments;
+        }
+      }
+
+      toolCalls.set(rawCall.index, existing);
+    }
+  }
+
+  if (finishReason === undefined) {
+    throw new Error("OpenAI API streaming response has no finish reason.");
+  }
+
+  const message: AssistantMessage = {
+    role: "assistant",
+    content: hasContent ? content : null,
+  };
+  if (toolCalls.size > 0) {
+    message.tool_calls = [...toolCalls.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, call]) => call);
+  }
+
+  return {
+    choices: [{
+      finish_reason: finishReason,
+      message,
+    }],
+  };
 }
 
 function parseErrorBody(body: string): unknown {

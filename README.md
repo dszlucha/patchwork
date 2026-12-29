@@ -9,6 +9,7 @@ The goal is to make the agent loop easy to follow: send the conversation, handle
 - Node.js 24 or newer (tested on Node 26; uses native TypeScript execution)
 - `OPENAI_API_KEY`
 - `OPENAI_MODEL`, set to a Chat Completions model that supports tool calling
+- `OPENAI_BASE_URL`, optional, base URL for the OpenAI API (default: http://127.0.0.1:11434) 
 
 ## Setup
 
@@ -23,6 +24,7 @@ npm install
 ```bash
 export OPENAI_API_KEY="..."
 export OPENAI_MODEL="..."
+export OPENAI_BASE_URL="..."
 
 node src/cli.ts --workspace . "Add input validation to src/tools.ts"
 ```
@@ -60,7 +62,7 @@ Errors in tool arguments or file operations are returned to the model as tool re
 - Symlinks inside the workspace are not followed when listing files.
 - File contents are sent to OpenAI only when the model requests them with `read_file`.
 - `OPENAI_API_KEY` is read from the environment and is never logged by the application.
-- Only one task is handled per invocation. There is no streaming, retry logic, or saved conversation history.
+- Only one task is handled per invocation. SSE responses are assembled before the agent loop continues; there is no incremental output, retry logic, or saved conversation history.
 
 The client calls `https://api.openai.com/v1/chat/completions` directly. The base URL is not configurable yet.
 

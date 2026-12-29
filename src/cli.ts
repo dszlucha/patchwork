@@ -11,8 +11,9 @@ Options:
   --help             Show this help
 
 Environment:
-  OPENAI_API_KEY     Required. Sent only to api.openai.com.
-  OPENAI_MODEL       Required. Model name, for example gpt-4.1-mini.`;
+  OPENAI_MODEL       Required. Model name, for example gpt-4.1-mini.
+  OPENAI_BASE_URL    Optional. Base URL for the OpenAI API (default: http://127.0.0.1:11434).
+  OPENAI_API_KEY     Optional. Sent only to OPENAI_BASE_URL.`;
 
 function parseArguments(argv: string[]): { workspaceDir?: string; task: string } {
   let workspaceDir: string | undefined;
@@ -75,10 +76,7 @@ async function main(): Promise<void> {
   const { workspaceDir, task } = parseArguments(argv);
   const workspace = await resolveWorkspace(workspaceDir ?? process.cwd());
 
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (apiKey === undefined || apiKey === "") {
-    throw new Error("OPENAI_API_KEY is not set.");
-  }
+  const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
 
   const model = process.env.OPENAI_MODEL?.trim();
   if (model === undefined || model === "") {

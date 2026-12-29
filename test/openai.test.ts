@@ -42,6 +42,13 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function sseResponse(body: string, status = 200): Response {
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
 function fakeFetch(
   handler: (request: CapturedRequest) => Response | Promise<Response>,
 ): { fetchImpl: FetchLike; requests: CapturedRequest[] } {
@@ -111,7 +118,98 @@ test("sends a Chat Completions request and parses tool calls", async () => {
     model: "test-model",
     messages,
     tools,
+    stream: false,
   });
+});
+
+test("parses an SSE text response", async () => {
+  const { fetchImpl } = fakeFetch(() =>
+    sseResponse([
+      'data: {"choices":[{"delta":{"role":"assistant","content":"All "},"finish_reason":null}]}',
+      "",
+      'data: {"choices":[{"delta":{"content":"done."},"finish_reason":null}]}',
+      "",
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      "",
+      "data: [DONE]",
+      "",
+    ].join("\n")),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+
+  const response = await chat(messages, tools);
+  assert.deepEqual(response, {
+    message: { role: "assistant", content: "All done." },
+    finishReason: "stop",
+  });
+});
+
+test("parses an SSE tool-call response", async () => {
+  const { fetchImpl } = fakeFetch(() =>
+    sseResponse([
+      'data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_","arguments":"{\\"path\\":"}}]},"finish_reason":null}]}',
+      "",
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"\\"a.txt\\"}"}}]},"finish_reason":null}]}',
+      "",
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+      "",
+      "data: [DONE]",
+      "",
+    ].join("\n")),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+
+  const response = await chat(messages, tools);
+  assert.deepEqual(response, {
+    message: {
+      role: "assistant",
+      content: null,
+      tool_calls: [{
+        id: "call_1",
+        type: "function",
+        function: { name: "read_file", arguments: '{"path":"a.txt"}' },
+      }],
+    },
+    finishReason: "tool_calls",
+  });
+});
+
+test("rejects malformed SSE success responses", async () => {
+  const cases: Array<[string, () => Response, RegExp]> = [
+    [
+      "invalid streaming JSON",
+      () => sseResponse("data: not-json\n\ndata: [DONE]\n"),
+      /invalid streaming JSON/,
+    ],
+    [
+      "missing finish reason",
+      () =>
+        sseResponse(
+          'data: {"choices":[{"delta":{"role":"assistant","content":"partial"}}]}\n',
+        ),
+      /no finish reason/,
+    ],
+  ];
+
+  for (const [label, makeResponse, pattern] of cases) {
+    const { fetchImpl } = fakeFetch(makeResponse);
+    const chat = createOpenAIClient({
+      apiKey: API_KEY,
+      model: "test-model",
+      fetchImpl,
+    });
+    await assert.rejects(chat(messages, tools), pattern, label);
+  }
 });
 
 test("parses a final text response without tool_calls", async () => {

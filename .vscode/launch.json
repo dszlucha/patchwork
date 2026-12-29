@@ -7,16 +7,30 @@
         {
             "type": "node",
             "request": "launch",
-            "name": "Launch Program",
+            "name": "AFM",
             "skipFiles": [
                 "<node_internals>/**"
             ],
             "program": "${workspaceFolder}/src/cli.ts",
-            "args": ["Hello"],
-            "env": {"OPENAI_API_KEY": ".", "OPENAI_MODEL": "gemma4:e4b-mlx"},
+            "args": ["summarize this project"],
+            "env": {"OPENAI_API_KEY": ".", "OPENAI_MODEL": "system", "OPENAI_BASE_URL": "http://127.0.0.1:1976"},
             "outFiles": [
                 "${workspaceFolder}/**/*.js"
             ]
-        }
+        },
+        {
+            "type": "node",
+            "request": "launch",
+            "name": "Ollama",
+            "skipFiles": [
+                "<node_internals>/**"
+            ],
+            "program": "${workspaceFolder}/src/cli.ts",
+            "args": ["summarize this project"],
+            "env": {"OPENAI_API_KEY": ".", "OPENAI_MODEL": "qwen3.5:4b", "OPENAI_BASE_URL": "http://127.0.0.1:11434"},
+            "outFiles": [
+                "${workspaceFolder}/**/*.js"
+            ]
+        }        
     ]
 }
