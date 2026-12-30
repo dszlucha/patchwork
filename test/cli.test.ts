@@ -24,6 +24,46 @@ test("rejects an empty --model value", () => {
   );
 });
 
+test("parses --max-model-calls followed by a positive integer", () => {
+  assert.deepEqual(
+    parseArguments(["--max-model-calls", "35", "Fix", "the", "bug"]),
+    {
+      maxModelCalls: 35,
+      task: "Fix the bug",
+    },
+  );
+});
+
+test("parses --max-model-calls=<count>", () => {
+  assert.equal(
+    parseArguments(["--max-model-calls=12", "Fix the bug"]).maxModelCalls,
+    12,
+  );
+});
+
+test("rejects missing or invalid --max-model-calls values", () => {
+  assert.throws(
+    () => parseArguments(["--max-model-calls=", "Fix the bug"]),
+    /--max-model-calls requires a positive integer/,
+  );
+  assert.throws(
+    () => parseArguments(["--max-model-calls"]),
+    /--max-model-calls requires a positive integer/,
+  );
+  assert.throws(
+    () => parseArguments(["--max-model-calls", "0", "Fix the bug"]),
+    /--max-model-calls requires a positive integer/,
+  );
+  assert.throws(
+    () => parseArguments(["--max-model-calls", "-1", "Fix the bug"]),
+    /--max-model-calls requires a positive integer/,
+  );
+  assert.throws(
+    () => parseArguments(["--max-model-calls", "1.5", "Fix the bug"]),
+    /--max-model-calls requires a positive integer/,
+  );
+});
+
 test("CLI model override takes precedence over OPENAI_MODEL", () => {
   assert.equal(resolveModel("cli-model", "env-model"), "cli-model");
 });

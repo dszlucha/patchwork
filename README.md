@@ -43,11 +43,13 @@ export OPENAI_BASE_URL="..."
 node src/cli.ts --models
 node src/cli.ts --model gpt-4.1-mini "Add input validation"
 node src/cli.ts --workspace . "Add input validation to src/tools.ts"
+node src/cli.ts --max-model-calls 40 "Refactor the authentication flow"
 ```
 
 - `--workspace <dir>` limits the agent to that directory. It defaults to the current directory.
 - `--session-dir <dir>` optionally writes an append-only JSONL trace for debugging and testing.
 - `--model <model>` overrides `OPENAI_MODEL` for the current run.
+- `--max-model-calls <count>` limits the number of model calls (default: 20). The value must be a positive integer.
 - `--models` lists model IDs from `OPENAI_BASE_URL`/`/v1/models` without starting the agent.
 - `--help` prints usage.
 - Tool activity is printed to stderr. The final answer is printed to stdout.

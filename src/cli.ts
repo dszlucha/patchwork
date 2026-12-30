@@ -10,22 +10,23 @@ import { markedTerminal } from 'marked-terminal';
 
 marked.use(markedTerminal());
 
-const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] <task>
+const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] <task>
 
 Run a single coding task with a minimal file-editing agent.
 Read-only tools run automatically; writes require confirmation.
 
 Options:
-  --workspace <dir>   Workspace the agent may read and edit (default: current directory)
-  --session-dir <dir> Save an append-only JSONL debugging trace
-  --model <model>     Override OPENAI_MODEL for this run
-  --models            List model IDs available from OPENAI_BASE_URL
-  --help              Show this help
+  --workspace <dir>         Workspace the agent may read and edit (default: current directory)
+  --session-dir <dir>       Save an append-only JSONL debugging trace
+  --model <model>           Override OPENAI_MODEL for this run
+  --max-model-calls <count> Maximum model calls before stopping (default: 20)
+  --models                  List model IDs available from OPENAI_BASE_URL
+  --help                    Show this help
 
 Environment:
-  OPENAI_MODEL        Model name, for example gpt-4.1-mini (overridden by --model).
-  OPENAI_BASE_URL     Optional. Base URL for the OpenAI API (default: http://127.0.0.1:11434).
-  OPENAI_API_KEY      Optional. Sent only to OPENAI_BASE_URL.`;
+  OPENAI_MODEL              Model name, for example gpt-4.1-mini (overridden by --model).
+  OPENAI_BASE_URL           Optional. Base URL for the OpenAI API (default: http://127.0.0.1:11434).
+  OPENAI_API_KEY            Optional. Sent only to OPENAI_BASE_URL.`;
 
 function preview(text: string, maxLength = 160): string {
   const singleLine = text.replace(/\s+/g, " ").trim();
@@ -71,12 +72,19 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { workspaceDir, sessionDir, model: modelOverride, task } = parseArguments(argv);
+  const {
+    workspaceDir,
+    sessionDir,
+    model: modelOverride,
+    maxModelCalls,
+    task,
+  } = parseArguments(argv);
   const workspace = await resolveWorkspace(workspaceDir ?? process.cwd());
 
   const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
 
   const model = resolveModel(modelOverride, process.env.OPENAI_MODEL);
+  const effectiveMaxModelCalls = maxModelCalls ?? 20;
 
   const chat = createOpenAIClient({ apiKey, model });
   let recorder: SessionRecorder | undefined;
@@ -88,7 +96,7 @@ async function main(): Promise<void> {
         workspace,
         task,
         model,
-        maxModelCalls: 20,
+        maxModelCalls: effectiveMaxModelCalls,
       },
     });
     recorder = session.recorder;
@@ -102,6 +110,7 @@ async function main(): Promise<void> {
     chat,
     workspace,
     task,
+    maxModelCalls: effectiveMaxModelCalls,
     onToolResult: logToolEvent,
     onToolPermission: async ({ name, arguments: rawArguments }) =>
       promptForToolPermission(name, rawArguments),

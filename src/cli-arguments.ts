@@ -2,13 +2,27 @@ export interface CliArguments {
   workspaceDir?: string;
   sessionDir?: string;
   model?: string;
+  maxModelCalls?: number;
   task: string;
+}
+
+function parseMaxModelCalls(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new Error("--max-model-calls requires a positive integer. Run with --help for usage.");
+  }
+
+  const maxModelCalls = Number(value);
+  if (!Number.isSafeInteger(maxModelCalls) || maxModelCalls <= 0) {
+    throw new Error("--max-model-calls requires a positive integer. Run with --help for usage.");
+  }
+  return maxModelCalls;
 }
 
 export function parseArguments(argv: string[]): CliArguments {
   let workspaceDir: string | undefined;
   let sessionDir: string | undefined;
   let model: string | undefined;
+  let maxModelCalls: number | undefined;
   const taskParts: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -56,6 +70,19 @@ export function parseArguments(argv: string[]): CliArguments {
         throw new Error("--model requires a model name. Run with --help for usage.");
       }
       model = value;
+    } else if (argument === "--max-model-calls") {
+      const value = argv[index + 1];
+      if (value === undefined || value.trim() === "") {
+        throw new Error("--max-model-calls requires a positive integer. Run with --help for usage.");
+      }
+      maxModelCalls = parseMaxModelCalls(value.trim());
+      index += 1;
+    } else if (argument.startsWith("--max-model-calls=")) {
+      const value = argument.slice("--max-model-calls=".length).trim();
+      if (value === "") {
+        throw new Error("--max-model-calls requires a positive integer. Run with --help for usage.");
+      }
+      maxModelCalls = parseMaxModelCalls(value);
     } else {
       taskParts.push(argument);
     }
@@ -70,6 +97,7 @@ export function parseArguments(argv: string[]): CliArguments {
     ...(workspaceDir === undefined ? {} : { workspaceDir }),
     ...(sessionDir === undefined ? {} : { sessionDir }),
     ...(model === undefined ? {} : { model }),
+    ...(maxModelCalls === undefined ? {} : { maxModelCalls }),
     task,
   };
 }
