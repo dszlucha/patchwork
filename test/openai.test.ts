@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createOpenAIClient,
+  listOpenAIModels,
   type ChatMessage,
   type FetchLike,
   type ToolDefinition,
@@ -377,4 +378,78 @@ test("rejects malformed success responses", async () => {
     });
     await assert.rejects(chat(messages, tools), pattern, label);
   }
+});
+
+test("lists model IDs for the configured base URL", async () => {
+  const { fetchImpl, requests } = fakeFetch(() =>
+    jsonResponse({
+      data: [
+        { id: "model-one" },
+        { id: " model-two " },
+        { id: "" },
+        { name: "missing-id" },
+      ],
+    }),
+  );
+
+  const models = await listOpenAIModels({
+    apiKey: API_KEY,
+    baseUrl: "http://localhost:11434/",
+    fetchImpl,
+  });
+
+  assert.deepEqual(models, ["model-one", "model-two"]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.url, "http://localhost:11434/v1/models");
+  assert.equal(requests[0]?.init?.method, "GET");
+  const headers = new Headers(requests[0]?.init?.headers);
+  assert.equal(headers.get("authorization"), `Bearer ${API_KEY}`);
+});
+
+test("rejects malformed model list responses", async () => {
+  const cases: Array<[string, () => Response, RegExp]> = [
+    ["empty body", () => new Response("", { status: 200 }), /empty response body/],
+    ["invalid JSON", () => new Response("not json", { status: 200 }), /invalid JSON/],
+    ["missing data", () => jsonResponse({}), /invalid data/],
+    ["non-array data", () => jsonResponse({ data: {} }), /invalid data/],
+  ];
+
+  for (const [label, makeResponse, pattern] of cases) {
+    const { fetchImpl } = fakeFetch(makeResponse);
+    await assert.rejects(
+      listOpenAIModels({
+        apiKey: API_KEY,
+        baseUrl: "http://localhost:11434",
+        fetchImpl,
+      }),
+      pattern,
+      label,
+    );
+  }
+});
+
+test("surfaces model list API errors without exposing the key", async () => {
+  const { fetchImpl } = fakeFetch(() =>
+    jsonResponse(
+      { error: { message: "Model discovery is unavailable." } },
+      403,
+    ),
+  );
+
+  await assert.rejects(
+    listOpenAIModels({
+      apiKey: API_KEY,
+      baseUrl: "http://localhost:11434",
+      fetchImpl,
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(
+        error.message,
+        "OpenAI API request failed (403): Model discovery is unavailable.",
+      );
+      assert.equal(error.message.includes(API_KEY), false);
+      return true;
+    },
+  );
 });

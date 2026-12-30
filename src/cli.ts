@@ -1,7 +1,8 @@
 import { runAgent, type ToolEvent } from "./agent.ts";
-import { createOpenAIClient } from "./openai.ts";
+import { createOpenAIClient, listOpenAIModels } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
 import { createJsonlSessionRecorder, type SessionRecorder } from "./session.ts";
+import { parseArguments, resolveModel } from "./cli-arguments.ts";
 import { marked } from 'marked';
 import { markedTerminal } from 'marked-terminal';
 
@@ -12,72 +13,16 @@ const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] 
 Run a single coding task with a minimal file-editing agent.
 
 Options:
-  --workspace <dir>  Workspace the agent may read and edit (default: current directory)
+  --workspace <dir>   Workspace the agent may read and edit (default: current directory)
   --session-dir <dir> Save an append-only JSONL debugging trace
-  --help             Show this help
+  --model <model>     Override OPENAI_MODEL for this run
+  --models            List model IDs available from OPENAI_BASE_URL
+  --help              Show this help
 
 Environment:
-  OPENAI_MODEL       Required. Model name, for example gpt-4.1-mini.
-  OPENAI_BASE_URL    Optional. Base URL for the OpenAI API (default: http://127.0.0.1:11434).
-  OPENAI_API_KEY     Optional. Sent only to OPENAI_BASE_URL.`;
-
-function parseArguments(argv: string[]): {
-  workspaceDir?: string;
-  sessionDir?: string;
-  task: string;
-} {
-  let workspaceDir: string | undefined;
-  let sessionDir: string | undefined;
-  const taskParts: string[] = [];
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index];
-    if (argument === undefined) {
-      continue;
-    }
-
-    if (argument === "--workspace") {
-      const value = argv[index + 1];
-      if (value === undefined || value === "") {
-        throw new Error("--workspace requires a directory. Run with --help for usage.");
-      }
-      workspaceDir = value;
-      index += 1;
-    } else if (argument.startsWith("--workspace=")) {
-      const value = argument.slice("--workspace=".length);
-      if (value === "") {
-        throw new Error("--workspace requires a directory. Run with --help for usage.");
-      }
-      workspaceDir = value;
-    } else if (argument === "--session-dir") {
-      const value = argv[index + 1];
-      if (value === undefined || value === "") {
-        throw new Error("--session-dir requires a directory. Run with --help for usage.");
-      }
-      sessionDir = value;
-      index += 1;
-    } else if (argument.startsWith("--session-dir=")) {
-      const value = argument.slice("--session-dir=".length);
-      if (value === "") {
-        throw new Error("--session-dir requires a directory. Run with --help for usage.");
-      }
-      sessionDir = value;
-    } else {
-      taskParts.push(argument);
-    }
-  }
-
-  const task = taskParts.join(" ").trim();
-  if (task === "") {
-    throw new Error("Missing task. Run with --help for usage.");
-  }
-
-  return {
-    ...(workspaceDir === undefined ? {} : { workspaceDir }),
-    ...(sessionDir === undefined ? {} : { sessionDir }),
-    task,
-  };
-}
+  OPENAI_MODEL        Model name, for example gpt-4.1-mini (overridden by --model).
+  OPENAI_BASE_URL     Optional. Base URL for the OpenAI API (default: http://127.0.0.1:11434).
+  OPENAI_API_KEY      Optional. Sent only to OPENAI_BASE_URL.`;
 
 function preview(text: string, maxLength = 160): string {
   const singleLine = text.replace(/\s+/g, " ").trim();
@@ -96,20 +41,24 @@ function logToolEvent(event: ToolEvent): void {
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
 
-  if (argv.includes("--help") || argv.includes("-h")) {
-    console.log(USAGE);
+  if (argv.includes("--help") || argv.includes("-h") || argv.length === 0) {
+    console.log(marked.parse(USAGE));
     return;
   }
 
-  const { workspaceDir, sessionDir, task } = parseArguments(argv);
+  if (argv.includes("--models")) {
+    const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
+    const models = await listOpenAIModels({ apiKey });
+    console.log(models.join("\n"));
+    return;
+  }
+
+  const { workspaceDir, sessionDir, model: modelOverride, task } = parseArguments(argv);
   const workspace = await resolveWorkspace(workspaceDir ?? process.cwd());
 
   const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
 
-  const model = process.env.OPENAI_MODEL?.trim();
-  if (model === undefined || model === "") {
-    throw new Error("OPENAI_MODEL is not set.");
-  }
+  const model = resolveModel(modelOverride, process.env.OPENAI_MODEL);
 
   const chat = createOpenAIClient({ apiKey, model });
   let recorder: SessionRecorder | undefined;

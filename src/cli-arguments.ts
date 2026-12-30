@@ -1,0 +1,83 @@
+export interface CliArguments {
+  workspaceDir?: string;
+  sessionDir?: string;
+  model?: string;
+  task: string;
+}
+
+export function parseArguments(argv: string[]): CliArguments {
+  let workspaceDir: string | undefined;
+  let sessionDir: string | undefined;
+  let model: string | undefined;
+  const taskParts: string[] = [];
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === undefined) {
+      continue;
+    }
+
+    if (argument === "--workspace") {
+      const value = argv[index + 1];
+      if (value === undefined || value === "") {
+        throw new Error("--workspace requires a directory. Run with --help for usage.");
+      }
+      workspaceDir = value;
+      index += 1;
+    } else if (argument.startsWith("--workspace=")) {
+      const value = argument.slice("--workspace=".length);
+      if (value === "") {
+        throw new Error("--workspace requires a directory. Run with --help for usage.");
+      }
+      workspaceDir = value;
+    } else if (argument === "--session-dir") {
+      const value = argv[index + 1];
+      if (value === undefined || value === "") {
+        throw new Error("--session-dir requires a directory. Run with --help for usage.");
+      }
+      sessionDir = value;
+      index += 1;
+    } else if (argument.startsWith("--session-dir=")) {
+      const value = argument.slice("--session-dir=".length);
+      if (value === "") {
+        throw new Error("--session-dir requires a directory. Run with --help for usage.");
+      }
+      sessionDir = value;
+    } else if (argument === "--model") {
+      const value = argv[index + 1];
+      if (value === undefined || value.trim() === "") {
+        throw new Error("--model requires a model name. Run with --help for usage.");
+      }
+      model = value.trim();
+      index += 1;
+    } else if (argument.startsWith("--model=")) {
+      const value = argument.slice("--model=".length).trim();
+      if (value === "") {
+        throw new Error("--model requires a model name. Run with --help for usage.");
+      }
+      model = value;
+    } else {
+      taskParts.push(argument);
+    }
+  }
+
+  const task = taskParts.join(" ").trim();
+  if (task === "") {
+    throw new Error("Missing task. Run with --help for usage.");
+  }
+
+  return {
+    ...(workspaceDir === undefined ? {} : { workspaceDir }),
+    ...(sessionDir === undefined ? {} : { sessionDir }),
+    ...(model === undefined ? {} : { model }),
+    task,
+  };
+}
+
+export function resolveModel(modelOverride: string | undefined, environmentModel: string | undefined): string {
+  const model = modelOverride?.trim() || environmentModel?.trim();
+  if (!model) {
+    throw new Error("OPENAI_MODEL is not set.");
+  }
+  return model;
+}

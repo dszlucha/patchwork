@@ -43,8 +43,52 @@ export type FetchLike = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-const baseUrl = process.env.OPENAI_BASE_URL?.trim() ?? "http://127.0.0.1:11434";
-const CHAT_COMPLETIONS_URL = `${baseUrl}/v1/chat/completions`;
+export function resolveOpenAIBaseUrl(): string {
+  const baseUrl = process.env.OPENAI_BASE_URL?.trim();
+  return (baseUrl || "http://127.0.0.1:11434").replace(/\/+$/, "");
+}
+
+export async function listOpenAIModels(options: {
+  apiKey: string;
+  baseUrl?: string;
+  fetchImpl?: FetchLike;
+}): Promise<string[]> {
+  const baseUrl = (options.baseUrl ?? resolveOpenAIBaseUrl()).replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const response = await fetchImpl(`${baseUrl}/v1/models`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${options.apiKey}`,
+      "Content-Type": "application/json",
+    },
+  });
+
+  const body = await response.text();
+  if (!response.ok) {
+    const data = parseErrorBody(body);
+    const detail = apiErrorMessage(data) ?? (body.trim() || response.statusText);
+    const suffix = detail === "" ? "" : `: ${truncate(detail, 500)}`;
+    throw new Error(`OpenAI API request failed (${response.status})${suffix}`);
+  }
+
+  let data: unknown;
+  try {
+    data = parseSuccessBody(body, response.headers.get("content-type"));
+  } catch (error) {
+    throw error;
+  }
+
+  if (!isRecord(data) || !Array.isArray(data.data)) {
+    throw new Error("OpenAI API models response has invalid data.");
+  }
+
+  return data.data.flatMap((model: unknown) => {
+    if (!isRecord(model) || typeof model.id !== "string" || model.id.trim() === "") {
+      return [];
+    }
+    return [model.id.trim()];
+  });
+}
 
 export function createOpenAIClient(options: {
   apiKey: string;
@@ -52,9 +96,10 @@ export function createOpenAIClient(options: {
   fetchImpl?: FetchLike;
 }): ChatClient {
   const { apiKey, model, fetchImpl = fetch } = options;
+  const chatCompletionsUrl = `${resolveOpenAIBaseUrl()}/v1/chat/completions`;
 
   return async (messages, tools) => {
-    const response = await fetchImpl(CHAT_COMPLETIONS_URL, {
+    const response = await fetchImpl(chatCompletionsUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
