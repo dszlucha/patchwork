@@ -6,7 +6,7 @@ Build a minimal coding agent from scratch to understand the agent loop before ad
 - Language: TypeScript
 - Runtime: Node.js
 - Model access: OpenAI API over the built-in `fetch` API
-- Dependencies: no runtime dependencies; use Node built-ins where practical
+- Dependencies: prefer no runtime dependencies; use Node built-ins where practical
 - The API key is supplied by the user through `OPENAI_API_KEY`
 
 ## Priorities
