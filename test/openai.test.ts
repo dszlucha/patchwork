@@ -114,6 +114,8 @@ test("sends a Chat Completions request and parses tool calls", async () => {
   const headers = new Headers(request.init?.headers);
   assert.equal(headers.get("authorization"), `Bearer ${API_KEY}`);
   assert.equal(headers.get("content-type"), "application/json");
+  assert.equal(headers.get("http-referer"), null);
+  assert.equal(headers.get("x-title"), null);
 
   assert.deepEqual(JSON.parse(String(request.init?.body)), {
     model: "test-model",
@@ -121,6 +123,31 @@ test("sends a Chat Completions request and parses tool calls", async () => {
     tools,
     stream: false,
   });
+});
+
+test("adds attribution headers only for OpenRouter chat requests", async () => {
+  const { fetchImpl, requests } = fakeFetch(() =>
+    jsonResponse({
+      choices: [
+        {
+          message: { role: "assistant", content: "Hello" },
+          finish_reason: "stop",
+        },
+      ],
+    }),
+  );
+
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    baseUrl: "https://openrouter.ai/api/v1",
+    fetchImpl,
+  });
+  await chat(messages, tools);
+
+  const headers = new Headers(requests[0]?.init?.headers);
+  assert.equal(headers.get("http-referer"), "https://github.com/dszlucha/patchwork");
+  assert.equal(headers.get("x-title"), "Patchwork");
 });
 
 test("parses an SSE text response", async () => {
@@ -404,6 +431,27 @@ test("lists model IDs for the configured base URL", async () => {
   assert.equal(requests[0]?.init?.method, "GET");
   const headers = new Headers(requests[0]?.init?.headers);
   assert.equal(headers.get("authorization"), `Bearer ${API_KEY}`);
+  assert.equal(headers.get("http-referer"), null);
+  assert.equal(headers.get("x-title"), null);
+});
+
+test("adds attribution headers to OpenRouter model requests", async () => {
+  const { fetchImpl, requests } = fakeFetch(() =>
+    jsonResponse({
+      data: [{ id: "openrouter/model" }],
+    }),
+  );
+
+  const models = await listOpenAIModels({
+    apiKey: API_KEY,
+    baseUrl: "https://openrouter.ai/api/v1",
+    fetchImpl,
+  });
+
+  assert.deepEqual(models, ["openrouter/model"]);
+  const headers = new Headers(requests[0]?.init?.headers);
+  assert.equal(headers.get("http-referer"), "https://github.com/dszlucha/patchwork");
+  assert.equal(headers.get("x-title"), "Patchwork");
 });
 
 test("rejects malformed model list responses", async () => {

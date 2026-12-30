@@ -48,6 +48,21 @@ export function resolveOpenAIBaseUrl(): string {
   return (baseUrl || "http://127.0.0.1:11434").replace(/\/+$/, "");
 }
 
+function resolveAttributionHeaders(baseUrl: string): Record<string, string> {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    if (hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai")) {
+      return {
+        "HTTP-Referer": "https://github.com/dszlucha/patchwork",
+        "X-Title": "Patchwork",
+      };
+    }
+  } catch {
+    // Invalid URLs are handled by fetch; attribution must not change that behavior.
+  }
+  return {};
+}
+
 export async function listOpenAIModels(options: {
   apiKey: string;
   baseUrl?: string;
@@ -60,6 +75,7 @@ export async function listOpenAIModels(options: {
     headers: {
       Authorization: `Bearer ${options.apiKey}`,
       "Content-Type": "application/json",
+      ...resolveAttributionHeaders(baseUrl),
     },
   });
 
@@ -93,10 +109,12 @@ export async function listOpenAIModels(options: {
 export function createOpenAIClient(options: {
   apiKey: string;
   model: string;
+  baseUrl?: string;
   fetchImpl?: FetchLike;
 }): ChatClient {
   const { apiKey, model, fetchImpl = fetch } = options;
-  const chatCompletionsUrl = `${resolveOpenAIBaseUrl()}/v1/chat/completions`;
+  const baseUrl = (options.baseUrl ?? resolveOpenAIBaseUrl()).replace(/\/+$/, "");
+  const chatCompletionsUrl = `${baseUrl}/v1/chat/completions`;
 
   return async (messages, tools) => {
     const response = await fetchImpl(chatCompletionsUrl, {
@@ -104,6 +122,7 @@ export function createOpenAIClient(options: {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...resolveAttributionHeaders(baseUrl),
       },
       body: JSON.stringify({ model, messages, tools, stream: false }),
     });
