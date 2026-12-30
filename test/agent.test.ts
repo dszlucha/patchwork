@@ -76,6 +76,7 @@ test("runs tool calls and feeds their results back to the model", async (t) => {
     workspace,
     task: "Change before to after.",
     onToolResult: (event) => events.push(event),
+    onToolPermission: () => true,
   });
 
   assert.equal(answer, "Updated hello.txt.");
@@ -115,6 +116,56 @@ test("runs tool calls and feeds their results back to the model", async (t) => {
   assert.equal(events.length, 1);
   assert.equal(events[0]?.name, "replace_in_file");
   assert.equal(events[0]?.result.isError, false);
+});
+
+test("allows reads automatically and gates writes and unknown tools", async (t) => {
+  const workspace = await makeWorkspace(t);
+  await writeFile(path.join(workspace, "hello.txt"), "hello\n", "utf8");
+
+  const script = [
+    toolResponse(
+      toolCall("call_1", "read_file", { path: "hello.txt" }),
+      toolCall("call_2", "write_file", {
+        path: "denied.txt",
+        content: "not written",
+      }),
+      toolCall("call_3", "future_tool", { path: "anything" }),
+    ),
+    finalResponse("Stopped safely."),
+  ];
+  const permissionRequests: string[] = [];
+  const events: ToolEvent[] = [];
+
+  const chat: ChatClient = async () => {
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  const answer = await runAgent({
+    chat,
+    workspace,
+    task: "Inspect and then stop.",
+    onToolPermission: ({ name }) => {
+      permissionRequests.push(name);
+      return false;
+    },
+    onToolResult: (event) => events.push(event),
+  });
+
+  assert.equal(answer, "Stopped safely.");
+  assert.deepEqual(permissionRequests, ["write_file", "future_tool"]);
+  assert.equal(await readFile(path.join(workspace, "hello.txt"), "utf8"), "hello\n");
+  await assert.rejects(readFile(path.join(workspace, "denied.txt"), "utf8"), {
+    code: "ENOENT",
+  });
+  assert.deepEqual(
+    events.map((event) => event.name),
+    ["read_file", "write_file", "future_tool"],
+  );
+  assert.equal(events[0]?.result.isError, false);
+  assert.match(events[1]?.result.output ?? "", /Permission denied/);
+  assert.match(events[2]?.result.output ?? "", /Permission denied/);
 });
 
 test("records model and tool events for a successful run", async (t) => {
@@ -177,7 +228,12 @@ test("executes multiple tool calls in order and records each result", async (t) 
     return next;
   };
 
-  const answer = await runAgent({ chat, workspace, task: "Copy A to B." });
+  const answer = await runAgent({
+    chat,
+    workspace,
+    task: "Copy A to B.",
+    onToolPermission: () => true,
+  });
 
   assert.equal(answer, "Done.");
   assert.equal(await readFile(path.join(workspace, "b.txt"), "utf8"), "B");
@@ -232,6 +288,7 @@ test("returns tool and argument errors to the model so it can recover", async (t
     workspace,
     task: "Try things.",
     onToolResult: (event) => events.push(event),
+    onToolPermission: () => true,
   });
 
   assert.equal(answer, "Recovered.");

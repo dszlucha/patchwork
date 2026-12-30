@@ -97,6 +97,10 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 ];
 
+export function isReadOnlyTool(name: string): boolean {
+  return name === "list_files" || name === "read_file";
+}
+
 export type ToolResult = {
   output: string;
   summary: string;

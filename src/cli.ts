@@ -3,6 +3,8 @@ import { createOpenAIClient, listOpenAIModels } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
 import { createJsonlSessionRecorder, type SessionRecorder } from "./session.ts";
 import { parseArguments, resolveModel } from "./cli-arguments.ts";
+import { createInterface } from "node:readline/promises";
+import { stdin, stderr } from "node:process";
 import { marked } from 'marked';
 import { markedTerminal } from 'marked-terminal';
 
@@ -11,6 +13,7 @@ marked.use(markedTerminal());
 const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] <task>
 
 Run a single coding task with a minimal file-editing agent.
+Read-only tools run automatically; writes require confirmation.
 
 Options:
   --workspace <dir>   Workspace the agent may read and edit (default: current directory)
@@ -36,6 +39,21 @@ function logToolEvent(event: ToolEvent): void {
   console.error(
     `       ${event.result.isError ? "error" : "ok"}: ${preview(event.result.summary, 300)}`,
   );
+}
+
+async function promptForToolPermission(
+  name: string,
+  rawArguments: string,
+): Promise<boolean> {
+  const rl = createInterface({ input: stdin, output: stderr });
+  try {
+    const answer = await rl.question(
+      `[permission] Allow ${name} ${preview(rawArguments)}? [y/N] `,
+    );
+    return /^(y|yes)$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
 }
 
 async function main(): Promise<void> {
@@ -85,6 +103,8 @@ async function main(): Promise<void> {
     workspace,
     task,
     onToolResult: logToolEvent,
+    onToolPermission: async ({ name, arguments: rawArguments }) =>
+      promptForToolPermission(name, rawArguments),
     recorder,
   });
 

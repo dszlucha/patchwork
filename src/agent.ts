@@ -1,5 +1,10 @@
 import type { ChatClient, ChatMessage } from "./openai.ts";
-import { executeTool, TOOL_DEFINITIONS, type ToolResult } from "./tools.ts";
+import {
+  executeTool,
+  isReadOnlyTool,
+  TOOL_DEFINITIONS,
+  type ToolResult,
+} from "./tools.ts";
 import type { SessionRecorder } from "./session.ts";
 
 const MAX_MODEL_CALLS = 20;
@@ -19,12 +24,22 @@ export type ToolEvent = {
   result: ToolResult;
 };
 
+export type ToolPermissionRequest = {
+  name: string;
+  arguments: string;
+};
+
+export type ToolPermissionCallback = (
+  request: ToolPermissionRequest,
+) => boolean | Promise<boolean>;
+
 export type RunAgentOptions = {
   chat: ChatClient;
   workspace: string;
   task: string;
   maxModelCalls?: number;
   onToolResult?: (event: ToolEvent) => void;
+  onToolPermission?: ToolPermissionCallback;
   recorder?: SessionRecorder;
 };
 
@@ -35,6 +50,7 @@ export async function runAgent(options: RunAgentOptions): Promise<string> {
     task,
     maxModelCalls = MAX_MODEL_CALLS,
     onToolResult,
+    onToolPermission,
     recorder,
   } = options;
 
@@ -78,11 +94,27 @@ export async function runAgent(options: RunAgentOptions): Promise<string> {
         messages.push(response.message);
 
         for (const call of toolCalls) {
-          const result = await executeTool(
-            call.function.name,
-            call.function.arguments,
-            workspace,
-          );
+          let result: ToolResult;
+          const allowed =
+            isReadOnlyTool(call.function.name) ||
+            (await onToolPermission?.({
+              name: call.function.name,
+              arguments: call.function.arguments,
+            })) === true;
+
+          if (!allowed) {
+            result = {
+              output: `Error: Permission denied for tool "${call.function.name}".`,
+              summary: `Permission denied for ${call.function.name}`,
+              isError: true,
+            };
+          } else {
+            result = await executeTool(
+              call.function.name,
+              call.function.arguments,
+              workspace,
+            );
+          }
           onToolResult?.({
             name: call.function.name,
             arguments: call.function.arguments,

@@ -70,6 +70,7 @@ There is no shell tool, so the agent cannot run commands or tests. Run verificat
 1. `src/cli.ts` validates the environment, resolves the workspace, and starts the agent.
 2. `src/agent.ts` sends the system prompt, user task, and tool definitions to the model.
 3. If the assistant message contains `tool_calls`, each call is executed in order through `src/tools.ts`.
+   Read-only calls (`list_files` and `read_file`) execute automatically. Mutating or unknown calls require approval through the CLI's y/n prompt; the default answer is No.
 4. The assistant message and one `tool` message per call are appended to the conversation, and the request is sent again.
 5. When the model returns no tool calls with `finish_reason: "stop"`, its text is returned as the final answer.
 
@@ -80,6 +81,8 @@ Errors in tool arguments or file operations are returned to the model as tool re
 - Paths are confined to the resolved workspace. Absolute paths, `..` escapes, and symlinks pointing outside the workspace are rejected.
 - Symlinks inside the workspace are not followed when listing files.
 - File contents are sent to OpenAI only when the model requests them with `read_file`.
+- `list_files` and `read_file` execute without prompting. Mutating tools (`write_file` and `replace_in_file`) require a y/n approval in the CLI; the default is No.
+- Unknown tool names are denied by default. An agent library caller can supply a custom permission callback.
 - `OPENAI_API_KEY` is read from the environment and is never logged by the application.
 - Only one task is handled per invocation. SSE responses are assembled before the agent loop continues; there is no incremental output, retry logic, or saved conversation history.
 

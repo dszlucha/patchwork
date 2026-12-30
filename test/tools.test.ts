@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { executeTool, resolveWorkspace, TOOL_DEFINITIONS } from "../src/tools.ts";
+import {
+  executeTool,
+  isReadOnlyTool,
+  resolveWorkspace,
+  TOOL_DEFINITIONS,
+} from "../src/tools.ts";
 
 async function makeTempDir(t: TestContext): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "patchwork-test-"));
@@ -38,6 +43,14 @@ test("exposes the four file tools with closed object schemas", () => {
     assert.equal(tool.function.parameters.type, "object");
     assert.equal(tool.function.parameters.additionalProperties, false);
   }
+});
+
+test("classifies only list and read tools as read-only", () => {
+  assert.equal(isReadOnlyTool("list_files"), true);
+  assert.equal(isReadOnlyTool("read_file"), true);
+  assert.equal(isReadOnlyTool("write_file"), false);
+  assert.equal(isReadOnlyTool("replace_in_file"), false);
+  assert.equal(isReadOnlyTool("future_mutating_tool"), false);
 });
 
 test("resolveWorkspace rejects missing paths and files", async (t) => {
