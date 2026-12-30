@@ -1,8 +1,31 @@
 import { mkdir, appendFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, ToolDefinition } from "./openai.ts";
+import type { ChatMessage, ModelUsage, ToolDefinition } from "./openai.ts";
 import type { ToolResult } from "./tools.ts";
+
+export type RunSummary = {
+  status: "success" | "error";
+  startedAt: string;
+  endedAt: string;
+  elapsedMs: number;
+  modelCalls: number;
+  maxModelCalls: number;
+  toolCalls: number;
+  toolSuccesses: number;
+  toolErrors: number;
+  readOnlyToolCalls: number;
+  mutatingToolCalls: number;
+  finishReasons: string[];
+  usage: {
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+    latestPromptTokens?: number;
+    peakPromptTokens?: number;
+  };
+  conversationMessages: number;
+};
 
 export type SessionEvent =
   | {
@@ -30,6 +53,7 @@ export type SessionEvent =
       callNumber: number;
       finishReason: string;
       message: ChatMessage;
+      usage?: ModelUsage;
     }
   | {
       type: "tool.result";
@@ -48,6 +72,7 @@ export type SessionEvent =
       status: "success" | "error";
       answer?: string;
       error?: string;
+      summary?: RunSummary;
     };
 
 export type SessionRecorder = {

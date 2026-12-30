@@ -2,6 +2,7 @@ import { runAgent, type ToolEvent } from "./agent.ts";
 import { createOpenAIClient, listOpenAIModels } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
 import { createJsonlSessionRecorder, type SessionRecorder } from "./session.ts";
+import type { RunSummary } from "./session.ts";
 import { parseArguments, resolveModel } from "./cli-arguments.ts";
 import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
@@ -39,6 +40,55 @@ function logToolEvent(event: ToolEvent): void {
   console.error(`[tool] ${event.name} ${preview(event.arguments)}`);
   console.error(
     `       ${event.result.isError ? "error" : "ok"}: ${preview(event.result.summary, 300)}`,
+  );
+}
+
+let lastRunSummary: RunSummary | undefined;
+
+function formatElapsed(milliseconds: number): string {
+  if (milliseconds < 1000) {
+    return `${milliseconds}ms`;
+  }
+  return `${(milliseconds / 1000).toFixed(1)}s`;
+}
+
+function printRunSummary(summary: RunSummary): void {
+  console.error(
+    `Summary: ${summary.status}; ${summary.modelCalls}/${summary.maxModelCalls} model calls; ` +
+      `${summary.toolCalls} tool calls (${summary.toolSuccesses} ok, ${summary.toolErrors} errors); ` +
+      `${formatElapsed(summary.elapsedMs)}`,
+  );
+  const usage = summary.usage;
+  if (
+    usage.promptTokens !== undefined ||
+    usage.completionTokens !== undefined ||
+    usage.totalTokens !== undefined
+  ) {
+    const fields: string[] = [];
+    if (usage.promptTokens !== undefined) {
+      fields.push(`prompt ${usage.promptTokens}`);
+    }
+    if (usage.completionTokens !== undefined) {
+      fields.push(`completion ${usage.completionTokens}`);
+    }
+    if (usage.totalTokens !== undefined) {
+      fields.push(`total ${usage.totalTokens}`);
+    }
+    if (usage.latestPromptTokens !== undefined) {
+      fields.push(`latest prompt ${usage.latestPromptTokens}`);
+    }
+    if (usage.peakPromptTokens !== undefined) {
+      fields.push(`peak prompt ${usage.peakPromptTokens}`);
+    }
+    console.error(`         usage: ${fields.join("; ")} tokens`);
+  } else {
+    console.error(
+      `         usage: unavailable (provider did not report tokens); messages: ${summary.conversationMessages}`,
+    );
+  }
+  console.error(
+    `         tools: ${summary.readOnlyToolCalls} read-only, ${summary.mutatingToolCalls} mutating; ` +
+      `finish reasons: ${summary.finishReasons.join(", ") || "none"}`,
   );
 }
 
@@ -112,16 +162,25 @@ async function main(): Promise<void> {
     task,
     maxModelCalls: effectiveMaxModelCalls,
     onToolResult: logToolEvent,
+    onRunSummary: (summary) => {
+      lastRunSummary = summary;
+    },
     onToolPermission: async ({ name, arguments: rawArguments }) =>
       promptForToolPermission(name, rawArguments),
     recorder,
   });
 
   console.log(marked.parse(`\n${answer}`));
+  if (lastRunSummary !== undefined) {
+    printRunSummary(lastRunSummary);
+  }
 }
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
+  if (lastRunSummary !== undefined) {
+    printRunSummary(lastRunSummary);
+  }
   console.error(`Error: ${message}`);
   process.exitCode = 1;
 });

@@ -125,6 +125,36 @@ test("sends a Chat Completions request and parses tool calls", async () => {
   });
 });
 
+test("parses chat completion usage without requiring provider-specific fields", async () => {
+  const { fetchImpl } = fakeFetch(() =>
+    jsonResponse({
+      choices: [
+        {
+          message: { role: "assistant", content: "Done." },
+          finish_reason: "stop",
+        },
+      ],
+      usage: {
+        prompt_tokens: 120,
+        completion_tokens: 18,
+        total_tokens: 138,
+      },
+    }),
+  );
+  const chat = createOpenAIClient({
+    apiKey: API_KEY,
+    model: "test-model",
+    fetchImpl,
+  });
+
+  const response = await chat(messages, tools);
+  assert.deepEqual(response.usage, {
+    promptTokens: 120,
+    completionTokens: 18,
+    totalTokens: 138,
+  });
+});
+
 test("adds attribution headers only for OpenRouter chat requests", async () => {
   const { fetchImpl, requests } = fakeFetch(() =>
     jsonResponse({
@@ -157,7 +187,7 @@ test("parses an SSE text response", async () => {
       "",
       'data: {"choices":[{"delta":{"content":"done."},"finish_reason":null}]}',
       "",
-      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":42,"completion_tokens":7,"total_tokens":49}}',
       "",
       "data: [DONE]",
       "",
@@ -174,6 +204,11 @@ test("parses an SSE text response", async () => {
   assert.deepEqual(response, {
     message: { role: "assistant", content: "All done." },
     finishReason: "stop",
+    usage: {
+      promptTokens: 42,
+      completionTokens: 7,
+      totalTokens: 49,
+    },
   });
 });
 

@@ -31,6 +31,13 @@ export type ChatMessage =
 export type ModelResponse = {
   message: AssistantMessage;
   finishReason: string;
+  usage?: ModelUsage;
+};
+
+export type ModelUsage = {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
 };
 
 export type ChatClient = (
@@ -163,6 +170,7 @@ function parseStreamingSuccessBody(body: string): unknown {
   let content = "";
   let hasContent = false;
   let finishReason: string | undefined;
+  let usage: ModelUsage | undefined;
   const toolCalls = new Map<number, ToolCall>();
 
   for (const line of body.split(/\r?\n/)) {
@@ -185,6 +193,10 @@ function parseStreamingSuccessBody(body: string): unknown {
 
     if (!isRecord(chunk) || !Array.isArray(chunk.choices)) {
       throw new Error("OpenAI API streaming response has invalid data.");
+    }
+
+    if (chunk.usage !== undefined) {
+      usage = parseUsage(chunk.usage);
     }
 
     const choice = chunk.choices[0];
@@ -280,6 +292,7 @@ function parseStreamingSuccessBody(body: string): unknown {
       finish_reason: finishReason,
       message,
     }],
+    ...(usage === undefined ? {} : { usage }),
   };
 }
 
@@ -332,7 +345,42 @@ function parseChatCompletion(data: unknown): ModelResponse {
     message.tool_calls = toolCalls;
   }
 
-  return { message, finishReason: choice.finish_reason };
+  const usage =
+    isRecord(data) && data.usage !== undefined
+      ? parseUsage(data.usage)
+      : undefined;
+
+  return {
+    message,
+    finishReason: choice.finish_reason,
+    ...(usage === undefined ? {} : { usage }),
+  };
+}
+
+function parseUsage(value: unknown): ModelUsage | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const usage: ModelUsage = {};
+  const promptTokens = value.prompt_tokens ?? value.promptTokens;
+  if (isNonNegativeInteger(promptTokens)) {
+    usage.promptTokens = promptTokens;
+  }
+  const completionTokens = value.completion_tokens ?? value.completionTokens;
+  if (isNonNegativeInteger(completionTokens)) {
+    usage.completionTokens = completionTokens;
+  }
+  const totalTokens = value.total_tokens ?? value.totalTokens;
+  if (isNonNegativeInteger(totalTokens)) {
+    usage.totalTokens = totalTokens;
+  }
+
+  return Object.keys(usage).length === 0 ? undefined : usage;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 function parseToolCall(raw: unknown, index: number): ToolCall {

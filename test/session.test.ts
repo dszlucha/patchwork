@@ -32,6 +32,22 @@ test("writes session events as append-only JSONL", async (t) => {
     schemaVersion: 1,
     status: "success",
     answer: "Done.",
+    summary: {
+      status: "success",
+      startedAt: "2026-12-29T17:39:30.000Z",
+      endedAt: "2026-12-29T17:39:33.204Z",
+      elapsedMs: 3204,
+      modelCalls: 2,
+      maxModelCalls: 20,
+      toolCalls: 1,
+      toolSuccesses: 1,
+      toolErrors: 0,
+      readOnlyToolCalls: 1,
+      mutatingToolCalls: 0,
+      finishReasons: ["tool_calls", "stop"],
+      usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
+      conversationMessages: 4,
+    },
   });
 
   assert.equal(path.basename(filePath).includes("test-session"), true);
@@ -48,4 +64,6 @@ test("writes session events as append-only JSONL", async (t) => {
   assert.equal(end.type, "session.end");
   assert.equal(end.status, "success");
   assert.equal(end.answer, "Done.");
+  assert.equal(end.summary.modelCalls, 2);
+  assert.equal(end.summary.usage.totalTokens, 120);
 });

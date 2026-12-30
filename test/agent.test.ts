@@ -11,7 +11,11 @@ import type {
   ToolCall,
 } from "../src/openai.ts";
 import { resolveWorkspace } from "../src/tools.ts";
-import type { SessionEvent, SessionRecorder } from "../src/session.ts";
+import type {
+  RunSummary,
+  SessionEvent,
+  SessionRecorder,
+} from "../src/session.ts";
 
 async function makeWorkspace(t: TestContext): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "patchwork-agent-"));
@@ -206,6 +210,56 @@ test("records model and tool events for a successful run", async (t) => {
   assert.ok(endEvent?.type === "session.end");
   assert.equal(endEvent.status, "success");
   assert.equal(endEvent.answer, "Finished.");
+});
+
+test("aggregates usage and tool counts for a run summary", async (t) => {
+  const workspace = await makeWorkspace(t);
+  let summary: RunSummary | undefined;
+  const script: ModelResponse[] = [
+    {
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [toolCall("call_1", "list_files", {})],
+      },
+      finishReason: "tool_calls",
+      usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
+    },
+    {
+      message: { role: "assistant", content: "Finished." },
+      finishReason: "stop",
+      usage: { promptTokens: 150, completionTokens: 10, totalTokens: 160 },
+    },
+  ];
+  const chat: ChatClient = async () => {
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  await runAgent({
+    chat,
+    workspace,
+    task: "Inspect files.",
+    onRunSummary: (value) => {
+      summary = value;
+    },
+  });
+
+  assert.ok(summary);
+  assert.equal(summary.status, "success");
+  assert.equal(summary.modelCalls, 2);
+  assert.equal(summary.toolCalls, 1);
+  assert.equal(summary.toolSuccesses, 1);
+  assert.equal(summary.toolErrors, 0);
+  assert.equal(summary.readOnlyToolCalls, 1);
+  assert.equal(summary.mutatingToolCalls, 0);
+  assert.deepEqual(summary.finishReasons, ["tool_calls", "stop"]);
+  assert.equal(summary.usage.promptTokens, 250);
+  assert.equal(summary.usage.completionTokens, 30);
+  assert.equal(summary.usage.totalTokens, 280);
+  assert.equal(summary.usage.latestPromptTokens, 150);
+  assert.equal(summary.usage.peakPromptTokens, 150);
 });
 
 test("executes multiple tool calls in order and records each result", async (t) => {

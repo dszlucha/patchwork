@@ -53,6 +53,8 @@ node src/cli.ts --max-model-calls 40 "Refactor the authentication flow"
 - `--models` lists model IDs from `OPENAI_BASE_URL`/`/v1/models` without starting the agent.
 - `--help` prints usage.
 - Tool activity is printed to stderr. The final answer is printed to stdout.
+- A run summary is printed to stderr after success or error, including model/tool counts,
+  elapsed time, finish reasons, and provider-reported token usage when available.
 
 ## Tools
 
@@ -75,6 +77,18 @@ There is no shell tool, so the agent cannot run commands or tests. Run verificat
    Read-only calls (`list_files` and `read_file`) execute automatically. Mutating or unknown calls require approval through the CLI's y/n prompt; the default answer is No.
 4. The assistant message and one `tool` message per call are appended to the conversation, and the request is sent again.
 5. When the model returns no tool calls with `finish_reason: "stop"`, its text is returned as the final answer.
+
+## Run summaries
+
+The CLI prints a compact summary to stderr after each run. It includes the run status,
+model-call limit and usage, tool counts, elapsed time, finish reasons, and the number of
+messages in the final conversation held by the agent.
+
+When the provider returns Chat Completions `usage` data, Patchwork reports prompt,
+completion, and total tokens, plus the latest and peak prompt-token counts across model
+calls. Providers may omit usage data. Patchwork does not estimate tokens or infer a
+provider's context-window limit, so unavailable context-window size and remaining context
+are not claimed.
 
 Errors in tool arguments or file operations are returned to the model as tool results so it can recover. HTTP/API errors, malformed responses, truncated responses (`length`), content-filtered responses, empty final answers, and exceeding 20 model calls end the run with an error.
 
