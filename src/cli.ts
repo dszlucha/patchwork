@@ -6,10 +6,7 @@ import type { RunSummary } from "./session.ts";
 import { parseArguments, resolveModel } from "./cli-arguments.ts";
 import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
-import { marked } from 'marked';
-import { markedTerminal } from 'marked-terminal';
-
-marked.use(markedTerminal());
+import { renderMarkdown } from 'render-markdown-ansi';
 
 const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] <task>
 
@@ -111,7 +108,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
 
   if (argv.includes("--help") || argv.includes("-h") || argv.length === 0) {
-    console.log(marked.parse(USAGE));
+    console.log(USAGE);
     return;
   }
 
@@ -170,7 +167,7 @@ async function main(): Promise<void> {
     recorder,
   });
 
-  console.log(marked.parse(`\n${answer}`));
+  console.log(renderMarkdown(`\n${answer}`));
   if (lastRunSummary !== undefined) {
     printRunSummary(lastRunSummary);
   }

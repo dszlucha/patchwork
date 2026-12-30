@@ -1,6 +1,6 @@
 # Patchwork
 
-A minimal coding agent built from scratch in TypeScript, using the OpenAI Chat Completions API over the built-in `fetch`.
+A minimal coding agent in TypeScript, using the OpenAI Chat Completions API over the built-in `fetch`.
 
 The goal is to make the agent loop easy to follow: send the conversation, handle tool calls, append tool results, and repeat until the model gives a final answer.
 
