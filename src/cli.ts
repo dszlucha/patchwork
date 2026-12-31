@@ -6,7 +6,7 @@ import type { RunSummary } from "./session.ts";
 import { parseArguments, resolveModel } from "./cli-arguments.ts";
 import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
-import { renderMarkdown } from 'render-markdown-ansi';
+import { renderMarkdown } from "./renderer.ts";
 
 const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] <task>
 
@@ -167,7 +167,7 @@ async function main(): Promise<void> {
     recorder,
   });
 
-  console.log(renderMarkdown(`\n${answer}`));
+  console.log(renderMarkdown(answer));
   if (lastRunSummary !== undefined) {
     printRunSummary(lastRunSummary);
   }
