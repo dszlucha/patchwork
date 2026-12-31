@@ -4,6 +4,13 @@ A minimal coding agent in TypeScript, using the OpenAI Chat Completions API over
 
 The goal is to make the agent loop easy to follow: send the conversation, handle tool calls, append tool results, and repeat until the model gives a final answer.
 
+## What it is
+
+- A small, readable example of a coding-agent loop built with TypeScript and Node.js.
+- A CLI that lets a model inspect and edit text files inside a chosen workspace.
+- A workspace-confined tool interface with approval prompts for file changes.
+- An educational project for experimenting with prompts, tool calls, model limits, and session traces.
+
 ```mermaid
 flowchart LR
     User[User task] --> CLI[CLI]
@@ -69,12 +76,14 @@ patchwork --models
 patchwork --model gpt-4.1-mini "Add input validation"
 patchwork --workspace . "Add input validation to src/tools.ts"
 patchwork --max-model-calls 40 "Refactor the authentication flow"
+patchwork --auto-approve "Implement the requested refactor"
 ```
 
 - `--workspace <dir>` limits the agent to that directory. It defaults to the current directory.
 - `--session-dir <dir>` optionally writes an append-only JSONL trace for debugging and testing.
 - `--model <model>` overrides `OPENAI_MODEL` for the current run.
 - `--max-model-calls <count>` limits the number of model calls (default: 20). The value must be a positive integer.
+- `--auto-approve` allows mutating and unknown tool calls to execute without interactive y/n prompts.
 - `--models` lists model IDs from `OPENAI_BASE_URL`/`/v1/models` without starting the agent.
 - `--help` prints usage.
 - Tool activity is printed to stderr. The final answer is printed to stdout.
@@ -99,7 +108,7 @@ There is no shell tool, so the agent cannot run commands or tests. Run verificat
 1. `src/cli.ts` validates the environment, resolves the workspace, and starts the agent.
 2. `src/agent.ts` sends the system prompt, user task, and tool definitions to the model.
 3. If the assistant message contains `tool_calls`, each call is executed in order through `src/tools.ts`.
-   Read-only calls (`list_files` and `read_file`) execute automatically. Mutating or unknown calls require approval through the CLI's y/n prompt; the default answer is No.
+   Read-only calls (`list_files` and `read_file`) execute automatically. Mutating or unknown calls require approval through the CLI's y/n prompt; the default answer is No. `--auto-approve` replaces this prompt with approval for those calls.
 4. The assistant message and one `tool` message per call are appended to the conversation, and the request is sent again.
 5. When the model returns no tool calls with `finish_reason: "stop"`, its text is returned as the final answer.
 
@@ -123,7 +132,8 @@ Errors in tool arguments or file operations are returned to the model as tool re
 - Symlinks inside the workspace are not followed when listing files.
 - File contents are sent to OpenAI only when the model requests them with `read_file`.
 - `list_files` and `read_file` execute without prompting. Mutating tools (`write_file` and `replace_in_file`) require a y/n approval in the CLI; the default is No.
-- Unknown tool names are denied by default. An agent library caller can supply a custom permission callback.
+- `--auto-approve` allows mutating and unknown tool calls without prompting. Unknown tool names are still rejected by the tool dispatcher after approval.
+- Unknown tool names are denied by default without `--auto-approve`. An agent library caller can supply a custom permission callback.
 - `OPENAI_API_KEY` is read from the environment and is never logged by the application.
 - Only one task is handled per invocation. SSE responses are assembled before the agent loop continues; there is no incremental output, retry logic, or saved conversation history.
 
@@ -136,3 +146,6 @@ npm run check       # typecheck and tests
 ```
 
 Tests never call the OpenAI API or access the network.
+
+## Examples
+[EXAMPLES](EXAMPLES.md)

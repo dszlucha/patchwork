@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { runAgent, type ToolEvent } from "./agent.ts";
-import { createOpenAIClient, listOpenAIModels } from "./openai.ts";
+import { createOpenAIClient, listOpenAIModels, resolveOpenAIBaseUrl } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
 import { createJsonlSessionRecorder, type SessionRecorder } from "./session.ts";
 import type { RunSummary } from "./session.ts";
@@ -10,7 +10,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
 import { renderMarkdown } from "./renderer.ts";
 
-const USAGE = `Usage: patchwork [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] <task>
+const USAGE = `Usage: patchwork [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] [--auto-approve] <task>
 
 Run a single coding task with a minimal file-editing agent.
 Read-only tools run automatically; writes require confirmation.
@@ -20,6 +20,7 @@ Options:
   --session-dir <dir>       Save an append-only JSONL debugging trace
   --model <model>           Override OPENAI_MODEL for this run
   --max-model-calls <count> Maximum model calls before stopping (default: 20)
+  --auto-approve            Allow mutating and unknown tool calls without prompts
   --models                  List model IDs available from OPENAI_BASE_URL
   --help                    Show this help
 
@@ -126,6 +127,7 @@ async function main(): Promise<void> {
     sessionDir,
     model: modelOverride,
     maxModelCalls,
+    autoApprove,
     task,
   } = parseArguments(argv);
   const workspace = await resolveWorkspace(workspaceDir ?? process.cwd());
@@ -146,6 +148,7 @@ async function main(): Promise<void> {
         task,
         model,
         maxModelCalls: effectiveMaxModelCalls,
+        autoApprove: autoApprove === true,
       },
     });
     recorder = session.recorder;
@@ -153,6 +156,7 @@ async function main(): Promise<void> {
   }
 
   console.error(`Workspace: ${workspace}`);
+  console.error(`Provider: ${resolveOpenAIBaseUrl()}`)
   console.error(`Model: ${model}`);
 
   const answer = await runAgent({
@@ -164,12 +168,15 @@ async function main(): Promise<void> {
     onRunSummary: (summary) => {
       lastRunSummary = summary;
     },
-    onToolPermission: async ({ name, arguments: rawArguments }) =>
-      promptForToolPermission(name, rawArguments),
+    onToolPermission: autoApprove
+      ? async () => true
+      : async ({ name, arguments: rawArguments }) =>
+          promptForToolPermission(name, rawArguments),
     recorder,
   });
 
-  console.log(renderMarkdown(answer));
+  //console.log(renderMarkdown(answer));
+  console.log(answer);  
   if (lastRunSummary !== undefined) {
     printRunSummary(lastRunSummary);
   }

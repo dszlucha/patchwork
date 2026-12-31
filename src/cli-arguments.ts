@@ -3,6 +3,7 @@ export interface CliArguments {
   sessionDir?: string;
   model?: string;
   maxModelCalls?: number;
+  autoApprove?: boolean;
   task: string;
 }
 
@@ -23,6 +24,7 @@ export function parseArguments(argv: string[]): CliArguments {
   let sessionDir: string | undefined;
   let model: string | undefined;
   let maxModelCalls: number | undefined;
+  let autoApprove = false;
   const taskParts: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -83,6 +85,8 @@ export function parseArguments(argv: string[]): CliArguments {
         throw new Error("--max-model-calls requires a positive integer. Run with --help for usage.");
       }
       maxModelCalls = parseMaxModelCalls(value);
+    } else if (argument === "--auto-approve") {
+      autoApprove = true;
     } else {
       taskParts.push(argument);
     }
@@ -98,6 +102,7 @@ export function parseArguments(argv: string[]): CliArguments {
     ...(sessionDir === undefined ? {} : { sessionDir }),
     ...(model === undefined ? {} : { model }),
     ...(maxModelCalls === undefined ? {} : { maxModelCalls }),
+    ...(autoApprove ? { autoApprove: true } : {}),
     task,
   };
 }

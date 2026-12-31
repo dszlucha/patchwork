@@ -23,6 +23,7 @@ test("writes session events as append-only JSONL", async (t) => {
       task: "Test task",
       model: "test-model",
       maxModelCalls: 20,
+      autoApprove: true,
     },
   });
 
@@ -59,6 +60,7 @@ test("writes session events as append-only JSONL", async (t) => {
   assert.equal(start.schemaVersion, 1);
   assert.equal(start.sessionId, "test-session");
   assert.equal(start.task, "Test task");
+  assert.equal(start.autoApprove, true);
 
   const end = JSON.parse(lines[1] ?? "{}");
   assert.equal(end.type, "session.end");

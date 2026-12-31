@@ -50,6 +50,19 @@ test("parses --max-model-calls=<count>", () => {
   );
 });
 
+test("parses --auto-approve without adding it to the task", () => {
+  assert.deepEqual(parseArguments(["--auto-approve", "Fix", "the", "bug"]), {
+    autoApprove: true,
+    task: "Fix the bug",
+  });
+});
+
+test("omits autoApprove when --auto-approve is absent", () => {
+  assert.deepEqual(parseArguments(["Fix", "the", "bug"]), {
+    task: "Fix the bug",
+  });
+});
+
 test("rejects missing or invalid --max-model-calls values", () => {
   assert.throws(
     () => parseArguments(["--max-model-calls=", "Fix the bug"]),

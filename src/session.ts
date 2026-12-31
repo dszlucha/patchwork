@@ -37,6 +37,7 @@ export type SessionEvent =
       task: string;
       model: string;
       maxModelCalls: number;
+      autoApprove: boolean;
     }
   | {
       type: "model.request";
@@ -87,6 +88,7 @@ export async function createJsonlSessionRecorder(options: {
     task: string;
     model: string;
     maxModelCalls: number;
+    autoApprove: boolean;
   };
 }): Promise<{ recorder: SessionRecorder; filePath: string }> {
   const sessionDir = path.resolve(options.sessionDir);
