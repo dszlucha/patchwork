@@ -116,3 +116,16 @@ test("renders nested blockquotes and fenced code", () => {
   assert.match(output, /typescript/);
   assert.match(output, /const value: number = 1;/);
 });
+
+test("wraps wide table cells to the configured terminal width", () => {
+  const output = renderMarkdown(
+    "| Name | Description |\n| --- | --- |\n| Alpha | This is a deliberately long description that should wrap cleanly. |",
+    { color: false, width: 44 },
+  );
+
+  assert.match(output, /Description/);
+  assert.match(output, /should wrap/);
+  for (const line of output.split("\n")) {
+    assert.ok([...line].length <= 44, `table line exceeds 44 columns: ${line}`);
+  }
+});

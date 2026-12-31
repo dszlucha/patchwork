@@ -1,5 +1,6 @@
 export type RenderOptions = {
   color?: boolean;
+  width?: number;
 };
 
 const ANSI = {
@@ -156,7 +157,53 @@ function pad(value: string, width: number, align: "left" | "center" | "right"): 
   return value + " ".repeat(padding);
 }
 
-function renderTable(lines: string[], color: boolean): string {
+function wrapText(text: string, width: number): string[] {
+  if (width <= 0) return [text];
+
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [""];
+
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const pieces = [...word].length > width
+      ? [...word].reduce<string[]>((chunks, character) => {
+          const last = chunks[chunks.length - 1];
+          if (last !== undefined && [...last].length < width) {
+            chunks[chunks.length - 1] = last + character;
+          } else {
+            chunks.push(character);
+          }
+          return chunks;
+        }, [])
+      : [word];
+
+    for (const piece of pieces) {
+      if (current.length === 0) {
+        current = piece;
+      } else if ([...current].length + 1 + [...piece].length <= width) {
+        current += " " + piece;
+      } else {
+        lines.push(current);
+        current = piece;
+      }
+    }
+  }
+
+  if (current) lines.push(current);
+  return lines;
+}
+
+function terminalWidth(options: RenderOptions): number {
+  if (options.width !== undefined) {
+    return Math.max(20, Math.floor(options.width));
+  }
+  const columns = process.stdout.columns;
+  return Math.max(20, columns || 80);
+}
+
+function renderTable(lines: string[], color: boolean, width: number): string {
   if (lines.length < 2) return "";
 
   const headers = splitTableRow(lines[0] ?? "");
@@ -169,28 +216,54 @@ function renderTable(lines: string[], color: boolean): string {
 
   const renderedRows = [headers, ...lines.slice(2).map(splitTableRow)]
     .map((row) => row.map((cell, index) => renderInline(cell, color)));
-  const widths = headers.map((_, column) =>
+  const naturalWidths = headers.map((_, column) =>
     Math.max(...renderedRows.map((row) => [...stripAnsi(row[column] ?? "")].length)),
   );
+  const columnCount = Math.max(headers.length, ...renderedRows.map((row) => row.length));
+  const overhead = columnCount === 0 ? 0 : columnCount * 3 + 1;
+  const available = Math.max(columnCount, width - overhead);
+  const widths = [...naturalWidths];
+
+  while (widths.reduce((sum, columnWidth) => sum + columnWidth, 0) > available) {
+    const largest = widths.reduce(
+      (best, columnWidth, column) =>
+        columnWidth > (widths[best] ?? 0) ? column : best,
+      0,
+    );
+    const largestWidth = widths[largest] ?? 0;
+    if (largestWidth <= 3) break;
+    widths[largest] = largestWidth - 1;
+  }
 
   const border = widths.map((width) => "─".repeat(width)).join("─┬─");
   const top = `┌─${widths.map((width) => "─".repeat(width)).join("─┬─")}─┐`;
   const middle = `├─${border}─┤`;
   const bottom = `└─${widths.map((width) => "─".repeat(width)).join("─┴─")}─┘`;
 
-  const formatRow = (row: string[], header: boolean): string =>
-    "│ " +
-    row.map((cell, column) =>
-      pad(
-        header ? style(stripAnsi(cell), ["bold"], color) : cell,
-        widths[column] ?? 0,
-        alignments[column] ?? "left",
-      ),
-    ).join(" │ ") +
-    " │";
+  const formatRow = (row: string[], header: boolean): string[] => {
+    const wrapped = row.map((cell, column) =>
+      wrapText(
+        stripAnsi(header ? stripAnsi(cell) : stripAnsi(cell)),
+        widths[column] ?? 1,
+      ).map((line) => header ? style(line, ["bold"], color) : line),
+    );
+    const lineCount = Math.max(1, ...wrapped.map((lines) => lines.length));
 
-  return [top, formatRow(renderedRows[0] ?? [], true), middle]
-    .concat(renderedRows.slice(1).map((row) => formatRow(row, false)))
+    return Array.from({ length: lineCount }, (_, lineIndex) =>
+      "│ " +
+      row.map((_, column) =>
+        pad(
+          wrapped[column]?.[lineIndex] ?? "",
+          widths[column] ?? 0,
+          alignments[column] ?? "left",
+        ),
+      ).join(" │ ") +
+      " │",
+    );
+  };
+
+  return [top, ...formatRow(renderedRows[0] ?? [], true), middle]
+    .concat(renderedRows.slice(1).flatMap((row) => formatRow(row, false)))
     .concat(bottom)
     .join("\n");
 }
@@ -223,6 +296,7 @@ function renderBlockquote(lines: string[], color: boolean): string {
 
 export function renderMarkdown(markdown: string, options: RenderOptions = {}): string {
   const color = options.color ?? true;
+  const width = terminalWidth(options);
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const output: string[] = [];
 
@@ -293,7 +367,7 @@ export function renderMarkdown(markdown: string, options: RenderOptions = {}): s
         tableLines.push(lines[index] ?? "");
         index++;
       }
-      output.push(renderTable(tableLines, color));
+      output.push(renderTable(tableLines, color, width));
       continue;
     }
 
