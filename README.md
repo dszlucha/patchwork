@@ -26,8 +26,8 @@ flowchart LR
 ```
 
 ## What it is not
-- A multi-turn coding agent. The agent runs one tool loop and finishes.
-- Content management. There is no deduplication of context or other context reduction management.
+- A multi-turn coding agent. The agent runs one tool loop until finished or model call limit reached.
+- Context management: There is no deduplication of tool result context or other context reduction management.
 
 ## Requirements
 
