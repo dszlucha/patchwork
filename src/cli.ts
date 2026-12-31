@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+
 import { runAgent, type ToolEvent } from "./agent.ts";
 import { createOpenAIClient, listOpenAIModels } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
@@ -8,7 +10,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
 import { renderMarkdown } from "./renderer.ts";
 
-const USAGE = `Usage: node src/cli.ts [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] <task>
+const USAGE = `Usage: patchwork [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] <task>
 
 Run a single coding task with a minimal file-editing agent.
 Read-only tools run automatically; writes require confirmation.

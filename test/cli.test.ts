@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { parseArguments, resolveModel } from "../src/cli-arguments.ts";
+
+test("package exposes the patchwork executable", async () => {
+  const packageJson = JSON.parse(
+    await readFile(new URL("../package.json", import.meta.url), "utf8"),
+  );
+
+  assert.equal(packageJson.bin.patchwork, "src/cli.ts");
+});
 
 test("parses --model followed by a model name", () => {
   assert.deepEqual(parseArguments(["--model", "gpt-4.1-mini", "Fix", "the", "bug"]), {

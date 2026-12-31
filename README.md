@@ -33,6 +33,31 @@ npm install
 
 `npm install` only installs dev dependencies (`typescript` and `@types/node`). There are no runtime dependencies.
 
+## Install as a command
+
+To install Patchwork globally while keeping edits in this checkout live:
+
+```bash
+npm install
+npm link
+```
+
+`npm link` creates a symlink from your global npm bin directory to this package, so
+`patchwork` runs the source in this repository and source edits are immediately usable.
+Verify the command with:
+
+```bash
+patchwork --help
+```
+
+Remove the editable global link with:
+
+```bash
+npm unlink -g patchwork
+```
+
+To run without a global command, use `npm start -- "<task>"` or `node src/cli.ts "<task>"`.
+
 ## Usage
 
 ```bash
@@ -40,10 +65,10 @@ export OPENAI_API_KEY="..."
 export OPENAI_MODEL="..."
 export OPENAI_BASE_URL="..."
 
-node src/cli.ts --models
-node src/cli.ts --model gpt-4.1-mini "Add input validation"
-node src/cli.ts --workspace . "Add input validation to src/tools.ts"
-node src/cli.ts --max-model-calls 40 "Refactor the authentication flow"
+patchwork --models
+patchwork --model gpt-4.1-mini "Add input validation"
+patchwork --workspace . "Add input validation to src/tools.ts"
+patchwork --max-model-calls 40 "Refactor the authentication flow"
 ```
 
 - `--workspace <dir>` limits the agent to that directory. It defaults to the current directory.

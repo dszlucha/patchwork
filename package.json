@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "A minimal coding agent built from scratch with TypeScript and the OpenAI Chat Completions API.",
+  "bin": {
+    "patchwork": "src/cli.ts"
+  },
   "engines": {
     "node": ">=24"
   },

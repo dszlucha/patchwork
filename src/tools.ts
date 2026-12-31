@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ToolDefinition } from "./openai.ts";
 
@@ -50,7 +50,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     function: {
       name: "write_file",
       description:
-        "Create or overwrite a UTF-8 text file in the workspace. The parent directory must already exist.",
+        "Create or overwrite a UTF-8 text file in the workspace. Missing parent directories are created.",
       parameters: {
         type: "object",
         properties: {
@@ -425,14 +425,51 @@ async function resolveWriteTarget(
   }
 
   const parent = path.dirname(lexical);
-  let realParent: string;
+  let realParent: string | undefined;
   try {
     realParent = await realpath(parent);
   } catch (error) {
     if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
-      throw new ToolError(`${tool}: parent directory does not exist: ${inputPath}`);
+      let existingAncestor = parent;
+      while (existingAncestor !== root) {
+        try {
+          realParent = await realpath(existingAncestor);
+          break;
+        } catch (ancestorError) {
+          if (!isErrno(ancestorError, "ENOENT") && !isErrno(ancestorError, "ENOTDIR")) {
+            throw ancestorError;
+          }
+          existingAncestor = path.dirname(existingAncestor);
+        }
+      }
+
+      if (!realParent) {
+        realParent = await realpath(root);
+      }
+
+      if (!isInside(root, realParent)) {
+        throw new ToolError(`${tool}: path escapes the workspace through a symlink: ${inputPath}`);
+      }
+
+      const ancestorInfo = await stat(realParent);
+      if (!ancestorInfo.isDirectory()) {
+        throw new ToolError(`${tool}: parent path is not a directory: ${inputPath}`);
+      }
+
+      await mkdir(parent, { recursive: true });
+
+      try {
+        realParent = await realpath(parent);
+      } catch (createError) {
+        throw createError;
+      }
+    } else {
+      throw error;
     }
-    throw error;
+  }
+
+  if (!realParent) {
+    throw new ToolError(`${tool}: could not resolve parent directory: ${inputPath}`);
   }
 
   if (!isInside(root, realParent)) {

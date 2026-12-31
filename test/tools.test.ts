@@ -139,7 +139,7 @@ test("read_file rejects missing paths, directories, binary files, and oversized 
   assert.match(large.output, /too large to read/);
 });
 
-test("write_file creates and overwrites files in existing directories only", async (t) => {
+test("write_file creates parents and overwrites files", async (t) => {
   const root = await makeWorkspace(t);
   await mkdir(path.join(root, "src"));
 
@@ -167,9 +167,17 @@ test("write_file creates and overwrites files in existing directories only", asy
     path: "missing/file.ts",
     content: "x",
   });
-  assert.equal(missingParent.isError, true);
-  assert.match(missingParent.output, /parent directory does not exist/);
-  await assertMissing(path.join(root, "missing", "file.ts"));
+  assert.equal(missingParent.isError, false);
+  assert.match(missingParent.summary, /^Created missing\/file\.ts/);
+  assert.equal(await readFile(path.join(root, "missing", "file.ts"), "utf8"), "x");
+
+  const nestedParent = await call(root, "write_file", {
+    path: "deep/nested/file.ts",
+    content: "nested",
+  });
+  assert.equal(nestedParent.isError, false);
+  assert.match(nestedParent.summary, /^Created deep\/nested\/file\.ts/);
+  assert.equal(await readFile(path.join(root, "deep", "nested", "file.ts"), "utf8"), "nested");
 
   const directoryTarget = await call(root, "write_file", { path: "src/", content: "x" });
   assert.equal(directoryTarget.isError, true);
