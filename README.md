@@ -114,6 +114,46 @@ There is no shell tool, so the agent cannot run commands or tests. Run verificat
 4. The assistant message and one `tool` message per call are appended to the conversation, and the request is sent again.
 5. When the model returns no tool calls with `finish_reason: "stop"`, its text is returned as the final answer.
 
+```mermaid
+sequenceDiagram
+    actor User
+    participant CLI
+    participant Agent as Agent loop
+    participant Model as Chat Completions API
+    participant Tools as File tools
+    participant Workspace
+
+    User->>CLI: Submit task
+    CLI->>Agent: Start with task and workspace
+    loop Until final answer or model-call limit
+        Agent->>Model: Send conversation and tool definitions
+        Model-->>Agent: Assistant response
+        alt Response contains tool calls
+            loop For each tool call, in order
+                opt Mutating or unknown tool and auto-approve is off
+                    Agent->>CLI: Request permission
+                    CLI->>User: Prompt for approval
+                    User-->>CLI: Approve or deny
+                    CLI-->>Agent: Permission decision
+                end
+                alt Allowed
+                    Agent->>Tools: Execute tool call
+                    Tools->>Workspace: Access files as needed
+                    Workspace-->>Tools: File data or operation result
+                    Tools-->>Agent: Tool result or error
+                else Denied
+                    Agent->>Agent: Create permission-denied result
+                end
+                Agent->>Agent: Append tool result to conversation
+            end
+        else Valid final answer
+            Agent-->>CLI: Return answer
+            CLI-->>User: Print answer and run summary
+        end
+    end
+    Note over Agent,CLI: API errors, invalid responses, or the model-call limit end the run with an error.
+```
+
 ## Run summaries
 
 The CLI prints a compact summary to stderr after each run. It includes the run status,
