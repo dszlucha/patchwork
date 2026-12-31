@@ -4,6 +4,7 @@ export interface CliArguments {
   model?: string;
   maxModelCalls?: number;
   autoApprove?: boolean;
+  noMarkdown?: boolean;
   task: string;
 }
 
@@ -25,6 +26,7 @@ export function parseArguments(argv: string[]): CliArguments {
   let model: string | undefined;
   let maxModelCalls: number | undefined;
   let autoApprove = false;
+  let noMarkdown = false;
   const taskParts: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -87,6 +89,8 @@ export function parseArguments(argv: string[]): CliArguments {
       maxModelCalls = parseMaxModelCalls(value);
     } else if (argument === "--auto-approve") {
       autoApprove = true;
+    } else if (argument === "--no-markdown") {
+      noMarkdown = true;
     } else {
       taskParts.push(argument);
     }
@@ -103,6 +107,7 @@ export function parseArguments(argv: string[]): CliArguments {
     ...(model === undefined ? {} : { model }),
     ...(maxModelCalls === undefined ? {} : { maxModelCalls }),
     ...(autoApprove ? { autoApprove: true } : {}),
+    ...(noMarkdown ? { noMarkdown: true } : {}),
     task,
   };
 }

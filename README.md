@@ -76,6 +76,7 @@ patchwork --models
 patchwork --model gpt-4.1-mini "Add input validation"
 patchwork --workspace . "Add input validation to src/tools.ts"
 patchwork --max-model-calls 40 "Refactor the authentication flow"
+patchwork --no-markdown "Explain this project"
 patchwork --auto-approve "Implement the requested refactor"
 ```
 
@@ -83,6 +84,7 @@ patchwork --auto-approve "Implement the requested refactor"
 - `--session-dir <dir>` optionally writes an append-only JSONL trace for debugging and testing.
 - `--model <model>` overrides `OPENAI_MODEL` for the current run.
 - `--max-model-calls <count>` limits the number of model calls (default: 20). The value must be a positive integer.
+- `--no-markdown` prints the final answer as plain text instead of rendering Markdown.
 - `--auto-approve` allows mutating and unknown tool calls to execute without interactive y/n prompts.
 - `--models` lists model IDs from `OPENAI_BASE_URL`/`/v1/models` without starting the agent.
 - `--help` prints usage.

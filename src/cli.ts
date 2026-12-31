@@ -10,7 +10,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
 import { renderMarkdown } from "./renderer.ts";
 
-const USAGE = `Usage: patchwork [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] [--auto-approve] <task>
+const USAGE = `Usage: patchwork [--workspace <dir>] [--session-dir <dir>] [--max-model-calls <count>] [--auto-approve] [--no-markdown] <task>
 
 Run a single coding task with a minimal file-editing agent.
 Read-only tools run automatically; writes require confirmation.
@@ -21,6 +21,7 @@ Options:
   --model <model>           Override OPENAI_MODEL for this run
   --max-model-calls <count> Maximum model calls before stopping (default: 20)
   --auto-approve            Allow mutating and unknown tool calls without prompts
+  --no-markdown             Print the final answer as plain text instead of rendering Markdown
   --models                  List model IDs available from OPENAI_BASE_URL
   --help                    Show this help
 
@@ -128,6 +129,7 @@ async function main(): Promise<void> {
     model: modelOverride,
     maxModelCalls,
     autoApprove,
+    noMarkdown,
     task,
   } = parseArguments(argv);
   const workspace = await resolveWorkspace(workspaceDir ?? process.cwd());
@@ -175,8 +177,7 @@ async function main(): Promise<void> {
     recorder,
   });
 
-  //console.log(renderMarkdown(answer));
-  console.log(answer);  
+  console.log(noMarkdown ? answer : renderMarkdown(answer));
   if (lastRunSummary !== undefined) {
     printRunSummary(lastRunSummary);
   }

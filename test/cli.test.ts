@@ -63,6 +63,19 @@ test("omits autoApprove when --auto-approve is absent", () => {
   });
 });
 
+test("parses --no-markdown without adding it to the task", () => {
+  assert.deepEqual(parseArguments(["--no-markdown", "Fix", "the", "bug"]), {
+    noMarkdown: true,
+    task: "Fix the bug",
+  });
+});
+
+test("omits noMarkdown when --no-markdown is absent", () => {
+  assert.deepEqual(parseArguments(["Fix", "the", "bug"]), {
+    task: "Fix the bug",
+  });
+});
+
 test("rejects missing or invalid --max-model-calls values", () => {
   assert.throws(
     () => parseArguments(["--max-model-calls=", "Fix the bug"]),
