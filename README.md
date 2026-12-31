@@ -25,6 +25,10 @@ flowchart LR
     CLI --> Result[Final answer]
 ```
 
+## What it is not
+- A multi-turn coding agent. The agent runs one tool loop and finishes.
+- Content management. There is no deduplication of context or other context reduction management.
+
 ## Requirements
 
 - Node.js 24 or newer (tested on Node 26; uses native TypeScript execution)
