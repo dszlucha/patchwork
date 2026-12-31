@@ -1,7 +1,74 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EXAMPLE_MARKDOWN } from "../src/example.ts";
 import { renderMarkdown } from "../src/renderer.ts";
+
+const EXAMPLE_MARKDOWN = `# Headers
+
+## Header Level 2
+
+### Header Level 3
+
+# Bold, Italic, and Strikethrough
+
+**This is bold**
+
+*This is italic*
+
+***This is bold and italic***
+
+~~This is strikethrough~~
+
+# Lists
+
+- Item one
+- Item two
+- **Item three (bold)**
+
+1. First item
+2. Second item
+3. Third item
+
+- [ ] Task not complete
+- [x] Task complete
+
+# Links and Images
+
+[Google](https://www.google.com)
+
+![An image with alt text](image.png "Optional caption")
+
+# Inline and Block Code
+
+Inline code: \`const answer = 42;\`
+
+\`\`\`javascript
+function helloWorld() {
+  console.log("Hello, World!");
+}
+\`\`\`
+
+# Tables
+
+| Header 1 | Header 2 | Header 3 |
+| :------- | :------: | -------: |
+| Left     | Center   |    Right |
+| Cell 3   | Cell 4   |   Cell 5 |
+
+# Blockquote
+
+> This is a block quote.
+>
+> > This is a nested block quote.
+
+# Horizontal Rule
+
+---
+
+# Callout
+
+> [!NOTE]
+> This is a callout-style block quote.
+`;
 
 test("renders every Markdown construct from the example", () => {
   const output = renderMarkdown(EXAMPLE_MARKDOWN, { color: false });
