@@ -1,12 +1,48 @@
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import path from "node:path";
 import type { ToolDefinition } from "./openai.ts";
 
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_LISTED_FILES = 500;
+const MAX_COMMAND_OUTPUT_BYTES = 256 * 1024;
+const COMMAND_TIMEOUT_MS = 30_000;
 const SKIPPED_DIRECTORIES = new Set([".git", "node_modules"]);
+const ALLOWED_BASH_COMMANDS: ReadonlyMap<
+  string,
+  readonly [string, readonly string[]]
+> = new Map([
+  ["pwd", ["pwd", []]],
+  ["ls", ["ls", []]],
+  ["git status", ["git", ["status"]]],
+  ["git diff", ["git", ["diff"]]],
+  ["git log", ["git", ["log"]]],
+  ["npm test", ["npm", ["test"]]],
+  ["npm run typecheck", ["npm", ["run", "typecheck"]]],
+  ["npm run check", ["npm", ["run", "check"]]],
+]);
 
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "bash",
+      description:
+        "Run one fixed read-only or verification command inside the workspace. Only an exact allowlisted command is accepted; shell operators and extra arguments are not supported.",
+      parameters: {
+        type: "object",
+        properties: {
+          command: {
+            type: "string",
+            description:
+              "One exact command: pwd, ls, git status, git diff, git log, npm test, npm run typecheck, or npm run check.",
+          },
+        },
+        required: ["command"],
+        additionalProperties: false,
+      },
+    },
+  },
   {
     type: "function",
     function: {
@@ -98,7 +134,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
 ];
 
 export function isReadOnlyTool(name: string): boolean {
-  return name === "list_files" || name === "read_file";
+  return name === "bash" || name === "list_files" || name === "read_file";
 }
 
 export type ToolResult = {
@@ -153,6 +189,8 @@ async function runTool(
   root: string,
 ): Promise<ToolSuccess> {
   switch (name) {
+    case "bash":
+      return bashTool(args, root);
     case "list_files":
       return listFilesTool(args, root);
     case "read_file":
@@ -166,6 +204,81 @@ async function runTool(
       throw new ToolError(`Unknown tool "${name}". Available tools: ${available}.`);
     }
   }
+}
+
+async function bashTool(
+  args: Record<string, unknown>,
+  root: string,
+): Promise<ToolSuccess> {
+  assertOnlyKeys("bash", args, ["command"]);
+  const command = requireString(args, "command");
+  const allowed = ALLOWED_BASH_COMMANDS.get(command);
+  if (allowed === undefined) {
+    throw new ToolError(
+      `bash: command is not allowlisted: ${command}`,
+    );
+  }
+
+  const [executable, commandArgs] = allowed;
+  const { stdout, stderr } = await executeAllowlistedCommand(
+    executable,
+    [...commandArgs],
+    root,
+  );
+
+  const output = [stdout, stderr].filter((part) => part !== "").join("\n");
+  const summary = `Ran ${command} in workspace`;
+  return {
+    output: output === "" ? "(no output)" : output,
+    summary,
+  };
+}
+
+async function executeAllowlistedCommand(
+  executable: string,
+  args: string[],
+  cwd: string,
+): Promise<{ stdout: string; stderr: string }> {
+  return await new Promise((resolve, reject) => {
+    execFile(
+      executable,
+      args,
+      {
+        cwd,
+        encoding: "utf8",
+        timeout: COMMAND_TIMEOUT_MS,
+        maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          if ("killed" in error && error.killed) {
+            reject(new ToolError(
+              `bash: command timed out after ${COMMAND_TIMEOUT_MS} milliseconds.`,
+            ));
+            return;
+          }
+          const detail = stderr.trim();
+          reject(new ToolError(
+            detail === ""
+              ? `bash: command failed (${error.message}).`
+              : `bash: command failed: ${detail}`,
+          ));
+          return;
+        }
+
+        const combinedBytes = Buffer.byteLength(stdout + stderr, "utf8");
+        if (combinedBytes > MAX_COMMAND_OUTPUT_BYTES) {
+          reject(new ToolError(
+            `bash: output exceeded ${MAX_COMMAND_OUTPUT_BYTES} bytes.`,
+          ));
+          return;
+        }
+
+        resolve({ stdout: stdout.trimEnd(), stderr: stderr.trimEnd() });
+      },
+    );
+  });
 }
 
 async function listFilesTool(

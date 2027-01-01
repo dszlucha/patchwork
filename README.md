@@ -98,23 +98,26 @@ patchwork --auto-approve "Implement the requested refactor"
 
 ## Tools
 
-The model can only use these four file tools. Paths are relative to the workspace.
+The model can use one fixed-command tool and four workspace file tools. Paths are relative to the workspace.
 
 | Tool | Behavior |
 | --- | --- |
+| `bash` | Runs one exact allowlisted command: `pwd`, `ls`, `git status`, `git diff`, `git log`, `npm test`, `npm run typecheck`, or `npm run check`. No shell operators or extra arguments are accepted. |
 | `list_files` | Recursively lists files, skipping `.git`, `node_modules`, and symlinks. Truncated at 500 files. |
 | `read_file` | Reads a UTF-8 text file. Rejects files over 256 KB and binary files. |
 | `write_file` | Creates or overwrites a file. The parent directory must already exist. |
 | `replace_in_file` | Replaces exact text that occurs exactly once in a file. |
 
-There is no shell tool, so the agent cannot run commands or tests. Run verification yourself after the agent finishes.
+The `bash` tool runs one fixed command at a time inside the resolved workspace. It accepts only:
+`pwd`, `ls`, `git status`, `git diff`, `git log`, `npm test`, `npm run typecheck`, and `npm run check`.
+Commands are passed directly to the executable without a shell, so shell operators and extra arguments are rejected.
 
 ## How the loop works
 
 1. `src/cli.ts` validates the environment, resolves the workspace, and starts the agent.
 2. `src/agent.ts` sends the system prompt, user task, and tool definitions to the model.
 3. If the assistant message contains `tool_calls`, each call is executed in order through `src/tools.ts`.
-   Read-only calls (`list_files` and `read_file`) execute automatically. Mutating or unknown calls require approval through the CLI's y/n prompt; the default answer is No. `--auto-approve` replaces this prompt with approval for those calls.
+   Read-only calls (`bash`, `list_files`, and `read_file`) execute automatically. Mutating or unknown calls require approval through the CLI's y/n prompt; the default answer is No. `--auto-approve` replaces this prompt with approval for those calls.
 4. The assistant message and one `tool` message per call are appended to the conversation, and the request is sent again.
 5. When the model returns no tool calls with `finish_reason: "stop"`, its text is returned as the final answer.
 
@@ -177,7 +180,7 @@ Errors in tool arguments or file operations are returned to the model as tool re
 - Paths are confined to the resolved workspace. Absolute paths, `..` escapes, and symlinks pointing outside the workspace are rejected.
 - Symlinks inside the workspace are not followed when listing files.
 - File contents are sent to OpenAI only when the model requests them with `read_file`.
-- `list_files` and `read_file` execute without prompting. Mutating tools (`write_file` and `replace_in_file`) require a y/n approval in the CLI; the default is No.
+- `bash`, `list_files`, and `read_file` execute without prompting. `bash` accepts only fixed allowlisted commands and executes them in the workspace without a shell. Mutating tools (`write_file` and `replace_in_file`) require a y/n approval in the CLI; the default is No.
 - `--auto-approve` allows mutating and unknown tool calls without prompting. Unknown tool names are still rejected by the tool dispatcher after approval.
 - Unknown tool names are denied by default without `--auto-approve`. An agent library caller can supply a custom permission callback.
 - `OPENAI_API_KEY` is read from the environment and is never logged by the application.

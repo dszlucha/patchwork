@@ -68,7 +68,7 @@ test("runs tool calls and feeds their results back to the model", async (t) => {
     requests.push(structuredClone(messages));
     assert.deepEqual(
       tools.map((tool) => tool.function.name),
-      ["list_files", "read_file", "write_file", "replace_in_file"],
+      ["bash", "list_files", "read_file", "write_file", "replace_in_file"],
     );
     const next = script.shift();
     assert.ok(next, "unexpected model call");

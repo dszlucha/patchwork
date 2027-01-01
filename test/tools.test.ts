@@ -32,10 +32,10 @@ async function assertMissing(filePath: string): Promise<void> {
   });
 }
 
-test("exposes the four file tools with closed object schemas", () => {
+test("exposes the Bash and four file tools with closed object schemas", () => {
   assert.deepEqual(
     TOOL_DEFINITIONS.map((tool) => tool.function.name),
-    ["list_files", "read_file", "write_file", "replace_in_file"],
+    ["bash", "list_files", "read_file", "write_file", "replace_in_file"],
   );
 
   for (const tool of TOOL_DEFINITIONS) {
@@ -45,12 +45,39 @@ test("exposes the four file tools with closed object schemas", () => {
   }
 });
 
-test("classifies only list and read tools as read-only", () => {
+test("classifies Bash and list/read tools as read-only", () => {
+  assert.equal(isReadOnlyTool("bash"), true);
   assert.equal(isReadOnlyTool("list_files"), true);
   assert.equal(isReadOnlyTool("read_file"), true);
   assert.equal(isReadOnlyTool("write_file"), false);
   assert.equal(isReadOnlyTool("replace_in_file"), false);
   assert.equal(isReadOnlyTool("future_mutating_tool"), false);
+});
+
+test("bash runs only exact allowlisted commands in the workspace", async (t) => {
+  const root = await makeWorkspace(t);
+  await writeFile(path.join(root, "example.txt"), "example", "utf8");
+
+  const pwd = await call(root, "bash", { command: "pwd" });
+  assert.equal(pwd.isError, false);
+  assert.equal(pwd.output, root);
+
+  const ls = await call(root, "bash", { command: "ls" });
+  assert.equal(ls.isError, false);
+  assert.equal(ls.output, "example.txt");
+  assert.equal(ls.summary, "Ran ls in workspace");
+
+  for (const command of [
+    "rm -rf /",
+    "git status; ls",
+    "ls | cat",
+    "echo $(pwd)",
+    "git",
+  ]) {
+    const rejected = await call(root, "bash", { command });
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.output, /command is not allowlisted/);
+  }
 });
 
 test("resolveWorkspace rejects missing paths and files", async (t) => {
@@ -286,6 +313,8 @@ test("tool argument validation rejects malformed and unexpected input", async (t
   const root = await makeWorkspace(t);
 
   const cases: Array<[string, string, RegExp]> = [
+    ["bash", JSON.stringify({}), /"command" must be a string/],
+    ["bash", JSON.stringify({ command: "pwd", extra: true }), /unexpected argument "extra"/],
     ["read_file", "{not json", /valid JSON/],
     ["read_file", "[]", /JSON object/],
     ["read_file", JSON.stringify({}), /"path" must be a string/],
