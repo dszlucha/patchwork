@@ -40,6 +40,7 @@ export type RunAgentOptions = {
   task: string;
   maxModelCalls?: number;
   onToolResult?: (event: ToolEvent) => void;
+  onAssistantText?: (text: string) => void;
   onToolPermission?: ToolPermissionCallback;
   recorder?: SessionRecorder;
   onRunSummary?: (summary: RunSummary) => void;
@@ -52,6 +53,7 @@ export async function runAgent(options: RunAgentOptions): Promise<string> {
     task,
     maxModelCalls = MAX_MODEL_CALLS,
     onToolResult,
+    onAssistantText,
     onToolPermission,
     recorder,
     onRunSummary,
@@ -153,6 +155,11 @@ export async function runAgent(options: RunAgentOptions): Promise<string> {
 
       if (responseToolCalls.length > 0) {
         messages.push(response.message);
+
+        const assistantText = response.message.content?.trim();
+        if (assistantText) {
+          onAssistantText?.(assistantText);
+        }
 
         for (const call of responseToolCalls) {
           toolCalls += 1;

@@ -262,6 +262,68 @@ test("aggregates usage and tool counts for a run summary", async (t) => {
   assert.equal(summary.usage.peakPromptTokens, 150);
 });
 
+test("surfaces assistant text emitted alongside tool calls", async (t) => {
+  const workspace = await makeWorkspace(t);
+  const script: ModelResponse[] = [
+    {
+      message: {
+        role: "assistant",
+        content: "Let me list the files first.\nThen I will continue.",
+        tool_calls: [toolCall("call_1", "list_files", {})],
+      },
+      finishReason: "tool_calls",
+    },
+    finalResponse("All done."),
+  ];
+  const chat: ChatClient = async () => {
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+  const texts: string[] = [];
+
+  const answer = await runAgent({
+    chat,
+    workspace,
+    task: "Inspect files.",
+    onAssistantText: (text) => texts.push(text),
+  });
+
+  assert.equal(answer, "All done.");
+  assert.deepEqual(texts, ["Let me list the files first.\nThen I will continue."]);
+});
+
+test("ignores empty assistant text on tool call turns", async (t) => {
+  const workspace = await makeWorkspace(t);
+  const script: ModelResponse[] = [
+    {
+      message: {
+        role: "assistant",
+        content: "   ",
+        tool_calls: [toolCall("call_1", "list_files", {})],
+      },
+      finishReason: "tool_calls",
+    },
+    toolResponse(toolCall("call_2", "list_files", {})),
+    finalResponse("All done."),
+  ];
+  const chat: ChatClient = async () => {
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+  const texts: string[] = [];
+
+  await runAgent({
+    chat,
+    workspace,
+    task: "Inspect files.",
+    onAssistantText: (text) => texts.push(text),
+  });
+
+  assert.deepEqual(texts, []);
+});
+
 test("executes multiple tool calls in order and records each result", async (t) => {
   const workspace = await makeWorkspace(t);
   await writeFile(path.join(workspace, "a.txt"), "A", "utf8");

@@ -44,6 +44,10 @@ function logToolEvent(event: ToolEvent): void {
   );
 }
 
+function logAssistantText(text: string): void {
+  console.error(`[assistant] ${text.replace(/\n/g, "\n            ")}`);
+}
+
 let lastRunSummary: RunSummary | undefined;
 
 function formatElapsed(milliseconds: number): string {
@@ -167,6 +171,7 @@ async function main(): Promise<void> {
     task,
     maxModelCalls: effectiveMaxModelCalls,
     onToolResult: logToolEvent,
+    onAssistantText: logAssistantText,
     onRunSummary: (summary) => {
       lastRunSummary = summary;
     },
