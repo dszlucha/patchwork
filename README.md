@@ -14,13 +14,15 @@ The goal is to make the agent loop easy to follow: send the conversation, handle
 ```mermaid
 flowchart LR
     User[User task] --> CLI[CLI]
-    CLI --> Agent[Agent loop]
+    CLI --> Session[Session]
+    Session --> Agent[Agent loop]
     Agent <-->|Chat messages and tool calls| Model[OpenAI API]
     Agent --> Tools[File tools]
     Tools --> Workspace[(Workspace)]
     Workspace --> Tools
     Tools --> Agent
-    Agent --> Recorder[(Optional JSONL session)]
+    Agent --> Session
+    Session --> Recorder[(Optional JSONL trace)]
     Agent --> CLI
     CLI --> Result[Final answer]
 ```
@@ -122,13 +124,15 @@ There is no shell tool, so the agent cannot run commands or tests. Run verificat
 sequenceDiagram
     actor User
     participant CLI
+    participant Session
     participant Agent as Agent loop
     participant Model as Chat Completions API
     participant Tools as File tools
     participant Workspace
 
     User->>CLI: Submit task
-    CLI->>Agent: Start with task and workspace
+    CLI->>Session: Create with workspace, model, and history
+    CLI->>Agent: Start with task and session
     loop Until final answer or model-call limit
         Agent->>Model: Send conversation and tool definitions
         Model-->>Agent: Assistant response
@@ -151,6 +155,7 @@ sequenceDiagram
                 Agent->>Agent: Append tool result to conversation
             end
         else Valid final answer
+            Agent->>Session: Append completed exchange
             Agent-->>CLI: Return answer
             CLI-->>User: Print answer and run summary
         end

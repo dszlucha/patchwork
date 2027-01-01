@@ -3,7 +3,11 @@
 import { runAgent, type ToolEvent } from "./agent.ts";
 import { createOpenAIClient, listOpenAIModels, resolveOpenAIBaseUrl } from "./openai.ts";
 import { resolveWorkspace } from "./tools.ts";
-import { createJsonlSessionRecorder, type SessionRecorder } from "./session.ts";
+import {
+  createJsonlSessionRecorder,
+  createSession,
+  type SessionRecorder,
+} from "./session.ts";
 import type { RunSummary } from "./session.ts";
 import { parseArguments, resolveModel } from "./cli-arguments.ts";
 import { createInterface } from "node:readline/promises";
@@ -143,11 +147,10 @@ async function main(): Promise<void> {
   const model = resolveModel(modelOverride, process.env.OPENAI_MODEL);
   const effectiveMaxModelCalls = maxModelCalls ?? 20;
 
-  const chat = createOpenAIClient({ apiKey, model });
   let recorder: SessionRecorder | undefined;
 
   if (sessionDir !== undefined) {
-    const session = await createJsonlSessionRecorder({
+    const trace = await createJsonlSessionRecorder({
       sessionDir,
       metadata: {
         workspace,
@@ -157,9 +160,16 @@ async function main(): Promise<void> {
         autoApprove: autoApprove === true,
       },
     });
-    recorder = session.recorder;
-    console.error(`Session: ${session.filePath}`);
+    recorder = trace.recorder;
+    console.error(`Session: ${trace.filePath}`);
   }
+
+  const session = createSession({
+    workspace,
+    model,
+    ...(recorder === undefined ? {} : { recorder }),
+  });
+  const chat = createOpenAIClient({ apiKey, model: session.model });
 
   console.error(`Workspace: ${workspace}`);
   console.error(`Provider: ${resolveOpenAIBaseUrl()}`)
@@ -167,7 +177,7 @@ async function main(): Promise<void> {
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session,
     task,
     maxModelCalls: effectiveMaxModelCalls,
     onToolResult: logToolEvent,
@@ -179,7 +189,6 @@ async function main(): Promise<void> {
       ? async () => true
       : async ({ name, arguments: rawArguments }) =>
           promptForToolPermission(name, rawArguments),
-    recorder,
   });
 
   console.log(noMarkdown ? answer : renderMarkdown(answer));

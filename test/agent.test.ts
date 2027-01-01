@@ -11,10 +11,12 @@ import type {
   ToolCall,
 } from "../src/openai.ts";
 import { resolveWorkspace } from "../src/tools.ts";
-import type {
-  RunSummary,
-  SessionEvent,
-  SessionRecorder,
+import {
+  createSession,
+  type RunSummary,
+  type Session,
+  type SessionEvent,
+  type SessionRecorder,
 } from "../src/session.ts";
 
 async function makeWorkspace(t: TestContext): Promise<string> {
@@ -23,6 +25,17 @@ async function makeWorkspace(t: TestContext): Promise<string> {
     await rm(directory, { recursive: true, force: true });
   });
   return resolveWorkspace(directory);
+}
+
+function makeSession(
+  workspace: string,
+  options: { recorder?: SessionRecorder } = {},
+): Session {
+  return createSession({
+    workspace,
+    model: "test-model",
+    ...options,
+  });
 }
 
 function toolCall(id: string, name: string, args: unknown): ToolCall {
@@ -77,7 +90,7 @@ test("runs tool calls and feeds their results back to the model", async (t) => {
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Change before to after.",
     onToolResult: (event) => events.push(event),
     onToolPermission: () => true,
@@ -148,7 +161,7 @@ test("allows reads automatically and gates writes and unknown tools", async (t) 
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Inspect and then stop.",
     onToolPermission: ({ name }) => {
       permissionRequests.push(name);
@@ -192,9 +205,8 @@ test("records model and tool events for a successful run", async (t) => {
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace, { recorder }),
     task: "Inspect files.",
-    recorder,
   });
 
   assert.equal(answer, "Finished.");
@@ -239,7 +251,7 @@ test("aggregates usage and tool counts for a run summary", async (t) => {
 
   await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Inspect files.",
     onRunSummary: (value) => {
       summary = value;
@@ -284,7 +296,7 @@ test("surfaces assistant text emitted alongside tool calls", async (t) => {
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Inspect files.",
     onAssistantText: (text) => texts.push(text),
   });
@@ -316,7 +328,7 @@ test("ignores empty assistant text on tool call turns", async (t) => {
 
   await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Inspect files.",
     onAssistantText: (text) => texts.push(text),
   });
@@ -346,7 +358,7 @@ test("executes multiple tool calls in order and records each result", async (t) 
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Copy A to B.",
     onToolPermission: () => true,
   });
@@ -401,7 +413,7 @@ test("returns tool and argument errors to the model so it can recover", async (t
 
   const answer = await runAgent({
     chat,
-    workspace,
+    session: makeSession(workspace),
     task: "Try things.",
     onToolResult: (event) => events.push(event),
     onToolPermission: () => true,
@@ -443,7 +455,7 @@ test("stops after the model-call limit", async (t) => {
   };
 
   await assert.rejects(
-    runAgent({ chat, workspace, task: "Loop forever.", maxModelCalls: 2 }),
+    runAgent({ chat, session: makeSession(workspace), task: "Loop forever.", maxModelCalls: 2 }),
     /within 2 model calls/,
   );
   assert.equal(calls, 2);
@@ -489,10 +501,79 @@ test("rejects truncated, blocked, unexpected, and empty final responses without 
 
   for (const [response, pattern] of cases) {
     const chat: ChatClient = async () => response;
-    await assert.rejects(runAgent({ chat, workspace, task: "Test." }), pattern);
+    await assert.rejects(
+      runAgent({ chat, session: makeSession(workspace), task: "Test." }),
+      pattern,
+    );
   }
 
   await assert.rejects(readFile(path.join(workspace, "should-not-exist.txt"), "utf8"), {
     code: "ENOENT",
   });
+});
+
+test("carries completed exchanges into follow-up tasks on the same session", async (t) => {
+  const workspace = await makeWorkspace(t);
+  const session = makeSession(workspace);
+  const requests: ChatMessage[][] = [];
+  const script = [finalResponse("First answer."), finalResponse("Second answer.")];
+  const chat: ChatClient = async (messages) => {
+    requests.push(structuredClone(messages));
+    const next = script.shift();
+    assert.ok(next, "unexpected model call");
+    return next;
+  };
+
+  assert.equal(
+    await runAgent({ chat, session, task: "First task." }),
+    "First answer.",
+  );
+  assert.equal(
+    await runAgent({ chat, session, task: "Second task." }),
+    "Second answer.",
+  );
+
+  const secondRequest = requests[1];
+  assert.ok(secondRequest);
+  assert.deepEqual(
+    secondRequest.map((message) => message.role),
+    ["system", "user", "assistant", "user"],
+  );
+  assert.equal(secondRequest[1]?.content, "First task.");
+  assert.equal(secondRequest[2]?.content, "First answer.");
+  assert.equal(secondRequest[3]?.content, "Second task.");
+
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system", "user", "assistant", "user", "assistant"],
+  );
+  assert.equal(session.messages[4]?.content, "Second answer.");
+});
+
+test("leaves session history unchanged when a run fails partway through", async (t) => {
+  const workspace = await makeWorkspace(t);
+  const session = makeSession(workspace);
+  let calls = 0;
+  const chat: ChatClient = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return finalResponse("Done.");
+    }
+    if (calls === 2) {
+      return toolResponse(toolCall("call_1", "list_files", {}));
+    }
+    return {
+      message: { role: "assistant", content: null, tool_calls: [toolCall("call_2", "list_files", {})] },
+      finishReason: "length",
+    };
+  };
+
+  await runAgent({ chat, session, task: "First task." });
+  const before = structuredClone(session.messages);
+
+  await assert.rejects(
+    runAgent({ chat, session, task: "Failing task." }),
+    /length limit/,
+  );
+  assert.deepEqual(session.messages, before);
 });

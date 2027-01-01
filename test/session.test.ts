@@ -3,7 +3,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createJsonlSessionRecorder } from "../src/session.ts";
+import {
+  createJsonlSessionRecorder,
+  createSession,
+  SYSTEM_PROMPT,
+} from "../src/session.ts";
 
 async function makeDirectory(t: TestContext): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "patchwork-session-"));
@@ -68,4 +72,22 @@ test("writes session events as append-only JSONL", async (t) => {
   assert.equal(end.answer, "Done.");
   assert.equal(end.summary.modelCalls, 2);
   assert.equal(end.summary.usage.totalTokens, 120);
+});
+
+test("creates a session with config and a seeded system prompt", () => {
+  const recorder = { async record() {} };
+  const session = createSession({
+    workspace: "/tmp/workspace",
+    model: "test-model",
+    recorder,
+  });
+
+  assert.equal(session.workspace, "/tmp/workspace");
+  assert.equal(session.model, "test-model");
+  assert.equal(session.recorder, recorder);
+  assert.deepEqual(
+    session.messages.map((message) => message.role),
+    ["system"],
+  );
+  assert.equal(session.messages[0]?.content, SYSTEM_PROMPT);
 });
