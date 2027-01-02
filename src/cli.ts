@@ -175,6 +175,8 @@ async function main(): Promise<void> {
   console.error(`Provider: ${resolveOpenAIBaseUrl()}`)
   console.error(`Model: ${model}`);
 
+  console.error(renderMarkdown('---'));
+
   const answer = await runAgent({
     chat,
     session,
@@ -191,8 +193,11 @@ async function main(): Promise<void> {
           promptForToolPermission(name, rawArguments),
   });
 
+  console.error(renderMarkdown('---'));
+
   console.log(noMarkdown ? answer : renderMarkdown(answer));
   if (lastRunSummary !== undefined) {
+    console.error(renderMarkdown('---'));
     printRunSummary(lastRunSummary);
   }
 }
