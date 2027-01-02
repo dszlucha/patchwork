@@ -106,7 +106,7 @@ The model can only use these four file tools. Paths are relative to the workspac
 | --- | --- |
 | `list_files` | Recursively lists files, skipping `.git`, `node_modules`, and symlinks. Truncated at 500 files. |
 | `read_file` | Reads a UTF-8 text file. Rejects files over 256 KB and binary files. |
-| `write_file` | Creates or overwrites a file. The parent directory must already exist. |
+| `write_file` | Creates or overwrites a file. A missing parent directory will be created. |
 | `replace_in_file` | Replaces exact text that occurs exactly once in a file. |
 
 There is no shell tool, so the agent cannot run commands or tests. Run verification yourself after the agent finishes.
